@@ -1,6 +1,6 @@
 # `branchpoint.v1` — normative specification
 
-Status: **§1–§7 contract; §8–§10 SDK wires.** It changes only by a PR to this repo that regenerates the vectors and
+Status: **§1–§7 contract; §8–§10 SDK wires; §11 lifecycle-owned exploration (decision-api assigner).** It changes only by a PR to this repo that regenerates the vectors and
 updates their pinned sha256s in `contract/golden-manifest.json`.
 
 It is designed to sit alongside Seam's published experiment shape, its sealed Allocation trailer and `bp2` bucket, and
@@ -108,6 +108,9 @@ unattested, never attested under a missing key.
 An experiment has exactly one assigner, fixed at Draft (`ExperimentDef.assigner`). The SDK never assigns an
 `ASSIGNER_RUNTIME` experiment: default, reason `ASSIGNED_BY_RUNTIME`, no receipt (`attested-sdk.md`, one assigner
 per experiment).
+
+`ASSIGNER_DECISION_API` (§11) is never valid in an SDK document. It has no SDK form: a reader reads it, like any
+assigner it does not know, as `unspecified`, so the rows above apply in order and it is never assigned.
 
 ### grammars
 | Field | Grammar |
@@ -241,6 +244,8 @@ it is a claim, not a timestamp anyone attests.
 ## 7. Versioning
 
 - The proto evolves under buf `WIRE_JSON` breaking checks; field numbers are never reused.
+- A new `Assigner` value is additive. Readers treat an assigner they do not know as `UNSPECIFIED` (fail-soft row 7
+  after rows 3–6), never as one they do; so `ASSIGNER_DECISION_API` (§11) changed no released reader.
 - A new bucket formula is a new `bucket_version`; a new receipt key set is a new receipt domain (`….receipt.v2`).
 - The proto `Outcome` is unsigned. On the SDK upload wire an outcome is covered by the batch signature (§9 R9.2);
   a per-outcome signature would be an additive message under a new domain.
@@ -290,7 +295,7 @@ as well keeps parity with `tenant` and stops a document signed for one env verif
 
 An experiment object carries the `ExperimentDef` fields in their JSON forms: `experiment_id` (ULID), `key` and
 `decision_point` (both required, `[A-Za-z0-9_.:/-]{1,128}`), `mode` (`split`|`holdout`), `state` (`live`|`paused`), `assigner`
-(`sdk`|`runtime`), `variant_kind` (`policy`|`prompt`|`model`|`toolset`|`agent`), `bucket_version` (string),
+(`sdk`|`runtime`; never `decision_api`, §11.3), `variant_kind` (`policy`|`prompt`|`model`|`toolset`|`agent`), `bucket_version` (string),
 `salt_hex` (64 hex; absent after Concluded), `salt_kid`, `budget_bp` (`0..=10000`) and `arms`: an array of
 `{"variant_id", "weight_bp", "bundle": {"content_digest": <64 hex>, "payload": <JSON object>}}`. `payload` is an object
 only (the proto's `VariantBundle.payload` is a `Struct`); non-ASCII is allowed in it, since `doc_bytes` is signed as raw
@@ -441,3 +446,79 @@ The SDK authenticates to the CP with its SDK key (`bk_…` id, Ed25519) as a CP 
   | other | any | fail with the code, else `http_<status>` |
 
   Every non-ok action leaves the cached document and certificate untouched (R8.11); a failure kind is a `stats()` field.
+
+## 11. Lifecycle-owned exploration (decision-api assigner)
+
+The decision lifecycle (tenant × domain, seam `docs/design/decision-lifecycle.md`) explores with a split that
+**decision-api** draws, not Branchpoint: the bp2 formula over the assignment unit, with a per-experiment salt derived
+from a per-(tenant, env) exploration key `K_x` that decision-api holds and never stores, committed at READY and
+revealed after the attempt's close barrier (integration plan r10.1 §5.1). The runtime enforces and seals the draw.
+Branchpoint holds only a **read-only projection** of the split, so the CP and console can show it beside ordinary
+experiments. This section is that projection's contract.
+
+### 11.1 The projection
+
+`LifecycleExplorationProjection` (proto) is derived from the decisions document's `exploration` block
+(`experiment_id`, `point_id`, `rate_bp`) plus the lifecycle facts the CP holds for it. Its JSON form uses the proto
+field names, the lowercase enum suffixes (`decisions_lifecycle`, `decision_api`, `live`|`paused`|`concluded`) and JSON
+**numbers** for `rate_bp` and `decisions_rev` (never protojson's string form of a `uint64`).
+
+| Field | Type | Rule |
+|---|---|---|
+| `experiment_id` | string | ULID (§3 grammar), minted by `domain.ready`, fresh per attempt, single-use: never reopened or reused |
+| `owner` | `ExperimentOwner` | always `EXPERIMENT_OWNER_DECISIONS_LIFECYCLE` |
+| `assigner` | `Assigner` | always `ASSIGNER_DECISION_API` |
+| `lifecycle_attempt_id` | string | `^[A-Za-z0-9._:-]{1,128}$`: the lifecycle (certification) attempt |
+| `point_id` | string | the reserved Gate point id (§11.2) |
+| `rate_bp` | integer | `0..=10000`: the `explore` arm's propensity; `control` is `10000 − rate_bp`; `0` explores nothing |
+| `state` | `ProjectionState` | `live`, `paused` or `concluded`; follows the decisions revision, never set by Branchpoint |
+| `decisions_rev` | integer | `1..=2^53−1`: the decisions-document revision projected |
+
+- **Owner and assigner are bound.** A producer (the CP) accepts `assigner: decision_api` only with
+  `owner: decisions_lifecycle`, and `owner: decisions_lifecycle` only with `assigner: decision_api`; any other pairing,
+  an `UNSPECIFIED` enum, or a field outside its rule is refused, never stored. Ordinary pause, stop, extend, promote
+  and adopt are refused on it; its only state changes come from domain CR ops (§11.6).
+- **Arms.** The split has exactly two arms, `ExplorationArm` `explore` (the model's option is executed) and `control`
+  (the interim rule decides) — the closed set decision-api signs as `explore.arm`. They are implied by `rate_bp`, so
+  the projection carries no `arms[]`.
+- **Allocation unit.** Always `decision`: the unit is the decision id of the unit's first record, or the
+  tenant-scoped business-event digest standing in for it when the domain declares one (integration plan §4.4). Never
+  `subject` or `required`. It is a constant of this section, not a field.
+- **Not flow-version content.** The projection is minted only by `domain.ready` and carried only by the decisions
+  document; it never appears in a flow version's `experiments` section, so a flow Promote or rollback can never mint a
+  new id for it (§8: a promotion mints a new `experiment_id`).
+- **`lifecycle_attempt_id`** is the `attempt_id` of decision-api's lifecycle reveal route
+  (`POST /v1/lifecycle/reveal{experiment_id, attempt_id}`). It is **not** the `attempt_id` of decision-api's Gate
+  request, which is a Seam decision id.
+
+### 11.2 Reserved Gate point id
+
+Defined with its vectors (`contract/golden/branchpoint/gate_point_golden.json`).
+
+### 11.3 Exclusion from SDK documents and runtime sections
+
+A lifecycle-owned split is **never** published in an SDK document (§8) or a runtime `experiments` section. A producer
+MUST NOT emit one there. Readers fail closed regardless:
+
+- `decision_api` is not an SDK-document `assigner` value. A reader reads it — like a number, `null` or any string it
+  does not know — as `unspecified` (R8.10), so the fail-soft rows apply in order: `paused`, `unsupported_bucket_version`,
+  `salt_absent` or `config_invalid`. The experiment is never assigned, no receipt is written and no `seq` is
+  consumed, and every other experiment in the document is unaffected. Released readers (0.2.0) already behave so;
+  each SDK port and OpenFeature provider tests it.
+- The runtime `experiments` section has **no** assigner member: everything in it is runtime-assigned. Exclusion there
+  is purely a producer rule, with no reader-side net, so the producer check is load-bearing. (Today's CP reads any
+  experiment that is not `sdk` as runtime, `seam-control-plane src/products/branchpoint/experiments.ts:683`; the
+  projection must therefore be stored apart from ordinary experiment records, never as one with a new assigner.)
+
+### 11.4 Salt nondisclosure
+
+No field that a `bk_` holder (anyone holding an SDK key) can read derives from `K_x`:
+
+- the projection has no salt, `salt_kid`, commitment, key-id or bytes field (a proto shape test enforces it);
+- the projection never enters an SDK document (§11.3), and the CP never holds the salt: decision-api derives it
+  per use and commits to it over its status channel; the commitment lives in the CP's READY pre-registration, which
+  no SDK document carries;
+- the salt leaves decision-api only through the reveal (§11.5), into the certificate.
+
+An SDK therefore never receives a `decision_api` salt and has nothing to reveal. Ordinary `sdk` salts are SDK-document
+content by design (§3) and are unrelated to `K_x`.

@@ -83,7 +83,7 @@ is unchanged).
 | `arms[].bundle` | `.arms[].policy_id` / `policy_sha256` (analogue) | none | the SDK serves a content-addressed bundle instead of a governed policy |
 | `budget_bp` | `.budget_bp` | 7 | trap 5 |
 | `variant_kind` | CP `variant_kind` | none | `policy` \| `prompt` \| `model` \| `toolset` \| `agent` |
-| `assigner` | CP `assigner` | none | `runtime` \| `sdk`; the SDK assigns only `sdk` |
+| `assigner` | CP `assigner` | none | `runtime` \| `sdk`; the SDK assigns only `sdk`. `decision_api` (spec §11) is never in an SDK document or a runtime section: it lives only in `LifecycleExplorationProjection` |
 
 ## SDK document (spec §8)
 

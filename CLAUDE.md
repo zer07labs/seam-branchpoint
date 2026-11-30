@@ -8,6 +8,7 @@ Design history (former `seam-experiments`, byte-identical @58e01eb; cite it, nev
 
 ```
 buf lint && buf format --diff --exit-code
+uv run --script tests/contract/test_proto_shape.py --self-test   # projection shape + salt nondisclosure (spec §11)
 (cd contract/golden/branchpoint && shasum -a 256 -c SHA256SUMS) && (cd contract/golden/branchpoint-sdk && shasum -a 256 -c SHA256SUMS)
 python3 contract/scripts/golden_gate.py local --repo seam-branchpoint --manifest contract/golden-manifest.json
 uv run --script reference/python/branchpoint_ref.py --check

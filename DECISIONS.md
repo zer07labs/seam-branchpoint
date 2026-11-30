@@ -272,3 +272,24 @@ Re-plan `flows-w4plus-replan.md` §1.4, owner rulings Q9 and Q10; §9.7 CK3.
 - **No SDK code change.** Both are pinned by lifecycle tests in both SDKs (`tests/test_lifecycle.py`,
   `test/lifecycle.test.ts`). The SDKs move to 0.2.0 (the v2 reader from W1 has not been released yet); the release is
   dispatched only once the CP serves `/v2` (CP P8).
+
+## L1-bp: decision-api assigner and the lifecycle projection (2026-11-30)
+Plan `plans/l1-bp-decision-api-assigner.md`; integration plan r10.1 §4.4, §5.1. One-way door: Fable format review
+before merge (brief).
+- **`ASSIGNER_DECISION_API = 3`, additive.** Reusing `ASSIGNER_RUNTIME` would misstate who drew (IP §4.4). No SDK form:
+  released readers already read an unknown assigner as `unspecified` (pinned by the L1-D tests), so the SDK keeps the
+  existing fail-soft reasons and gets no `ASSIGNED_BY_DECISION_API` — a new reason would make `decision_api` a legal
+  SDK-document value and change the shared reason set in both SDKs for a value that must never appear there.
+- **The projection is a proto message with no salt-shaped field**, enforced by `tests/contract/test_proto_shape.py`.
+  Arms are the closed pair `explore`/`control` (the names decision-api signs in `explore.arm`, v2 spec §2.4), not the
+  plan's descriptive "model vs interim": one name per arm across the system. They are implied by `rate_bp`, so no
+  `arms[]`. The allocation unit is the constant `decision`, not a field (additive later if ever needed).
+  `ExplorationArm` is defined with no field using it on purpose: it freezes the closed arm set under `buf breaking`
+  for the spec, the CP's evidence view and decision-api's `explore.arm`, at the cost of a small wire-unused surface.
+- **`lifecycle_attempt_id`, not `attempt_id`**: decision-api's Gate `attempt_id` is a Seam decision id; the
+  projection's is the lifecycle attempt (the reveal route's `attempt_id`). The spec maps the two explicitly.
+- **`decisions_rev` in the projection** is the generation the guardrail bridge carries (IP §4.4, §8 L0.5a
+  "projection generations").
+- **Runtime sections have no assigner member**, so exclusion there is a producer-only rule; spec §11.3 says so and
+  names the CP's `isSdkExperiment` default-to-runtime (`experiments.ts:683`) as the reason the projection must be
+  stored apart from experiment records.
