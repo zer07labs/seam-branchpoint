@@ -558,3 +558,78 @@ No field that a `bk_` holder (anyone holding an SDK key) can read derives from `
 
 An SDK therefore never receives a `decision_api` salt and has nothing to reveal. Ordinary `sdk` salts are SDK-document
 content by design (§3) and are unrelated to `K_x`.
+
+### 11.5 Reveal rule
+
+A lifecycle exploration salt is revealed only by decision-api, only to the certificate issuer
+(`POST /v1/lifecycle/reveal{experiment_id, attempt_id}`, where `attempt_id` is the projection's
+`lifecycle_attempt_id`, §11.1), and only when all of these hold (integration plan r10.1 §4.4 *Reveal rule*, §5.1
+*Reveal*):
+
+- the experiment's allocation unit is `decision` (always true here, §11.1; never `subject` or `required`);
+- the projection is `concluded` (`PROJECTION_STATE_CONCLUDED`), terminal, and its `experiment_id` is single-use:
+  it can never be reopened, reused or carried into another attempt;
+- decision-api's close barrier has passed (§5.1: enrollment close applied across the close generation, the close
+  revision applied by the runtime in every cell plus act-by and skew, and every open unit's resolution window).
+
+decision-api refuses a reveal in any other case. The CP never holds the salt (§11.4), so it has none to show. A reveal
+is single-use, bound to
+(tenant, env, experiment id, attempt id), replay-protected and audited by decision-api. Revealing for a `decision`
+unit avoids disclosing a subject-keyed allocation key; it does **not** make the evidence anonymous (decision ids
+join to cases), so reveals and joined evidence stay tenant- and auditor-scoped.
+
+An SDK never receives a `decision_api` salt (§11.3, §11.4) and therefore takes no part in a reveal. An ordinary
+`sdk` experiment's `salt_e` is SDK-document content by design (§3, §8); a concluded `sdk` experiment's entry drops it
+(fail-soft row 6). The two salts are unrelated.
+
+### 11.6 Lifecycle ownership
+
+The decisions lifecycle owns the projection; Branchpoint never changes it (integration plan §4.4 *Lifecycle
+ownership*):
+
+- **State follows the decisions document.** `live` while the attempt explores, `paused` while `domain.pause` holds it,
+  `concluded` once `domain.offboard` or an attempt abort concludes it (integration plan §4.4). This spec adds the
+  attempt's normal close as a third way in, so the reveal rule's `concluded` state (§11.5) is reachable after a
+  successful attempt. Each change arrives as a new `decisions_rev`. This spec adds that a projection with a lower
+  `decisions_rev` than the one stored is stale and is discarded.
+- **Ordinary experiment operations are refused** by the CP itself (not only the console): pause, stop, extend,
+  promote and adopt (integration plan §4.4). This spec adds reopen and every arm or rate edit. The refusal names the
+  projection as lifecycle-owned.
+- **Console.** The projection is shown as an evidence view of the domain (owner, attempt, point, rate, state) linking to
+  the domain page, with no experiment controls.
+
+### 11.7 Guardrail-fact bridge (Branchpoint side)
+
+Branchpoint's guardrail sweeper pauses an ordinary experiment by changing its record and re-signing the published
+experiments section. It must never do that to a projection: the split is not in that section, and only the decisions
+lifecycle can change it (§11.6). For a breach on a projection the sweeper instead emits a **guardrail fact** to the
+decisions lifecycle owner, which applies an idempotent, generation-checked restrictive transition
+(`domain.pause{reason: guardrail_breach}`, exploration rate 0) and publishes the decisions revision (integration plan
+§4.4 *Guardrail bridge*). The fact (JSON, integers as numbers):
+
+| Member | Rule |
+|---|---|
+| `experiment_id` | the projection's `experiment_id` |
+| `lifecycle_attempt_id` | the projection's `lifecycle_attempt_id` (the plan's `attempt_id`) |
+| `breach` | `{metric}`: the key of the guardrail metric that breached, exactly as the CP's guardrail definition names it |
+| `observed_at_ms` | Unix ms at which the sweeper observed the breach |
+| `decisions_rev` | the projection's `decisions_rev` the sweeper evaluated: the generation the plan's "generation-checked" transition checks against (this spec's field) |
+
+- **Idempotent by (`experiment_id`, `breach.metric`, `decisions_rev`).** This is the plan's "(experiment, breach)",
+  scoped to a generation: re-emitting the same fact changes nothing once applied, while a new breach of the same metric
+  after a resume (which publishes a new revision) is a new fact.
+- **The sweeper never mutates the projection** and never re-signs anything for it. Branchpoint's displayed state
+  changes only when the restrictive decisions revision arrives (§11.6).
+- **Failure.** If the owner does not acknowledge, the sweeper retries, alerts once a bound passes, and the
+  console shows **"guardrail breach not applied"** on the evidence view until the restrictive revision arrives.
+- This spec adds: a breach on a `concluded` projection emits nothing (there is nothing left to restrict).
+
+### 11.8 Bucketing: bp2, not bpa1
+
+The lifecycle draw is the runtime's **bp2** formula over the assignment unit, with a salt derived from `K_x`
+(integration plan §5.1 *The draw*). It is not `bpa1` (§3), and nothing in this repo computes it. Its vectors are the
+hub's `branchpoint_bp2_bucket` group, produced by the runtime and extended for decision-api and decision-cert, plus
+decision-api's `explore_draw_vectors` for the lifecycle additions (salt derivation, unit mapping; integration plan
+§4.6 matrix row `branchpoint_bp2_bucket`). Neither is vendored here: this contract carries only the projection, the
+point id (§11.2) and the reader rules. The `bpa1`/bp2 trap of `docs/mapping.md` (trap 2) applies: never compare a
+`bpa1` bucket with a bp2 one.

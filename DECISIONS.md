@@ -293,3 +293,18 @@ before merge (brief).
 - **Runtime sections have no assigner member**, so exclusion there is a producer-only rule; spec §11.3 says so and
   names the CP's `isSdkExperiment` default-to-runtime (`experiments.ts:683`) as the reason the projection must be
   stored apart from experiment records.
+- **Reserved Gate point id** (spec §11.2): inputs are not normalised and are refused as `gate_point_input_invalid`
+  naming the first bad field in the order flow, env, domain; the flow grammar is the runtime's `valid_flow_id`. The id
+  carries 130 bits (IP §4.4 says 128: a hub-side erratum, reported). Vectors are produced here; the hub pins them.
+  Until it does, both "every golden is hub-pinned" tests carry an explicit `PENDING_HUB_PIN` set that fails once the
+  file is pinned, so the exemption cannot outlive the pin.
+- **`owner` is a reserved SDK-document experiment member** (0.3.0): presence alone marks the entry malformed (row 7),
+  so a producer that copies the projection's owner but not its assigner still cannot get an entry assigned. Per-entry
+  fail-soft, never a whole-document refusal (one producer bug must not take every flag down, R8.10).
+- **0.3.0 is a version bump, not a release.** The release is dispatched when the CP serves the documents that need it.
+- **Erasure tests read the reachable state, not a mock**: Python walks `gc.get_referents` from the client (fakes
+  excluded); TS reads a V8 heap snapshot because the client's state is in `#private` fields. Both self-test that a
+  retained unit is found.
+- **Guardrail-fact idempotency is per generation**: (`experiment_id`, `breach.metric`, `decisions_rev`), so a re-breach
+  after a resume (a new revision) is not swallowed. The attempt's normal close also concludes the projection, so the
+  reveal rule's `concluded` state is reachable after a successful attempt (IP §4.4 lists only offboard and abort).

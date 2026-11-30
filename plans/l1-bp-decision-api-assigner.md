@@ -190,7 +190,7 @@ Facts that shaped the plan, verified this session:
 
 ### P5 — Reveal rule, lifecycle ownership, guardrail-fact bridge, erasure alignment, BP-9 status (docs + test)
 - **Risk:** simple
-- **Status:** TODO
+- **Status:** DONE (2 rounds; r1 gaps: unsourced spec additions now labelled "this spec adds", guardrail idempotency per generation, bp_* erasure row corrected to seam-connectors/bpa1, test limits stated. TS erasure test reads a V8 heap snapshot (client state is #private) instead of JSON of inspectable state)
 - **Delivers:** spec §11.5 reveal rule (CP + decision-api: only `decision`-unit, `CONCLUDED`-or-later, single-use ids,
   never `subject`/`required`, after the §5.1 close barrier; an SDK never receives a `decision_api` salt (it is in no SDK
   document), so it has nothing to reveal; ordinary `sdk` salts are document content by design and a concluded SDK
