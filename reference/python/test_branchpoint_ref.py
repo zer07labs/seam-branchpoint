@@ -22,7 +22,7 @@ import branchpoint_ref as bp  # noqa: E402
 
 GOLDEN = bp.GOLDEN_DIR
 # Produced here, not yet in the hub manifest (spec §11.2; the hub pins it, then a re-vendor removes it from this set).
-PENDING_HUB_PIN = {"contract/golden/branchpoint/gate_point_golden.json"}
+PENDING_HUB_PIN: set[str] = set()  # gate_point_golden.json: hub-pinned as branchpoint_gate_point (seam#320)
 
 
 def load(name: str) -> dict:
