@@ -7,3 +7,4 @@ Known, accepted gaps. One line each.
 - TS can emit READY twice when a provider is manually re-initialized; OpenFeature tolerates it.
 - The OpenFeature boot wait is ref'd (bounded by `bootTimeoutMs` / `boot_timeout_s`).
 - `keyFactory` / `key_factory` is exercised only by conformance.
+- Weekly scheduled run of tests/compat/old_readers.py (catches registry-side drift between releases).

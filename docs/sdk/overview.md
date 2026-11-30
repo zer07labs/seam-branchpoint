@@ -78,3 +78,25 @@ dependencies: the core imports neither.
 
 `tests/conformance/conformance.py` runs both SDKs on the same inputs, asserts identical evaluations and receipt bytes,
 and feeds each SDK's uploaded batches to the unchanged reference verifier (`reference/python/branchpoint_ref.py`).
+
+## Old readers and the L1-D barrier
+
+The lifecycle exploration split (`assigner: decision_api`, spec §11) must never be assigned by an SDK, and the
+integration plan's L1-D barrier needs that to hold for the readers already in callers' processes, not only the tree.
+`tests/compat/old_readers.py` fetches every published version from PyPI and npm, verifies its registry digest, and
+runs the same case table (`tests/compat/cases.json`) through each one's shipped code: core evaluate, the receipt
+gate, the client end to end, the OpenFeature provider, and the whole-document refusals. HEAD runs too, built as it
+ships. `--self-test` proves the probes can fail.
+
+Result on 2026-11-30: Python 0.1.0 and 0.1.1 and npm 0.1.0 and 0.1.1 refuse every `decision_api` case on every
+layer (the fail-soft reason in §3 order, no receipt, no bucket or unit tag, the sibling unaffected). So the
+**minimum reader for the barrier is any published version (≥ 0.1.0)**; no caller has to upgrade for it. 0.3.0 adds
+the reserved `owner` member as a second guard; readers before it assign an `owner` + `assigner: sdk` entry (recorded
+as an expected gap), which the CP never produces, since its projection always carries `assigner: decision_api`.
+
+The probe covers the reader half. The producer half (no lifecycle entry in any SDK document, the owner⇔assigner
+refusal) is the control plane's L1-D test, and it must cover both the v1 document builder (which 0.1.x readers
+still fetch) and the v2 one.
+
+The check needs the registries, so it is not in the pre-push gate or per-PR CI. It runs by hand (CLAUDE.md) and in
+`release.yml` after every publish, where `--require <version>` makes the new release probe itself as published.

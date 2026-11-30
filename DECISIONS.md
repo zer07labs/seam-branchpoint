@@ -311,3 +311,18 @@ before merge (brief).
 - **Guardrail-fact idempotency is per generation**: (`experiment_id`, `breach.metric`, `decisions_rev`), so a re-breach
   after a resume (a new revision) is not swallowed. The attempt's normal close also concludes the projection, so the
   reveal rule's `concluded` state is reachable after a successful attempt (IP §4.4 lists only offboard and abort).
+
+## L1-R: old readers proven on the published artifacts; the 0.3.0 release follows the merge (2026-11-30)
+Plan `plans/l1r-old-readers.md`; integration plan r10.1 §4.4, §8 L1-R. Not a one-way door: tests, docs and one CI job.
+- **The barrier's evidence is the registry artifacts, not the tree.** #25 pinned the refusal against the never-released
+  0.2.0 tree. `tests/compat/old_readers.py` probes every published reader (PyPI and npm 0.1.0, 0.1.1) and HEAD through
+  their shipped code; all refuse every `decision_api` case. Minimum reader for L1-D: any published version.
+- **Registry-dependent, so not in the pre-push gate or per-PR CI.** It doesn't depend on a PR's diff (the in-tree tests
+  cover HEAD in CI), and a push must not fail because PyPI or npm is slow. It runs by hand and as `release.yml`'s
+  post-publish `compat` job, which requires the new version in both registries (`--require`, `--wait 600`).
+- **Release precondition (DECISIONS L1-bp: "dispatched when the CP serves the documents that need it").** The CP's v2
+  builder and P8 merged 2026-11-23 (seam-control-plane 83e53ea0, 49ede706) and CP main deploys on merge; prd and
+  partner answer 401 on `/v2/branchpoint/sdk/document` and 404 on an unknown `/v2/branchpoint/*` route. Taken as met
+  without an authenticated fetch: a 0.3.0 reader fails soft on any bad document, and `/v1` is still served for 0.1.x.
+- **Owner rows on 0.1.x are pinned expected gaps** (they assign `owner` + `assigner: sdk`): not a barrier gap, since the
+  CP's projection always carries `assigner: decision_api`.

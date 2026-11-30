@@ -2,9 +2,9 @@
 // decision-api draws — is never assigned by an SDK. It is never valid in an SDK document; if a producer ever put one
 // there, the reader reads the unknown assigner as `unspecified` and the fail-soft rows apply in order (§3): the caller
 // default, no receipt, no seq, while every other experiment in the same document keeps assigning. The `decision_api`
-// cases need no reader change: they passed against the 0.2.0 reader (never released; it knew nothing of `decision_api`), pinning
-// the old-reader refusal the integration plan relies on (IP r10.1 §4.4). The `owner` cases are the 0.3.0 rule: `owner`
-// is a reserved experiment member (§11.3).
+// cases need no reader change: no reader knows `decision_api`. They pin the in-tree half of the old-reader refusal the
+// integration plan relies on (IP r10.1 §4.4); `tests/compat/old_readers.py` runs the same cases against every published
+// reader (0.1.0 and 0.1.1 as of 2026-11-30). The `owner` cases are the 0.3.0 rule: `owner` is a reserved experiment member (§11.3).
 
 import assert from "node:assert/strict";
 import { after, describe, test } from "node:test";

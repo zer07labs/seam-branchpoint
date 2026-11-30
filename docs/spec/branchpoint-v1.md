@@ -33,7 +33,7 @@ Every hash and signature input starts with a distinct domain, so nothing verifie
 | `seam.branchpoint.chain-genesis.v1` | **chain** genesis |
 | `seam.branchpoint.chain-close.v1` | **reserved** for `chain_close` (message defined later; additive) |
 | `seam.branchpoint.sdk-doc.v2\n` | **SDK document** signature (§8; never `seam-config-tenant.v1`) |
-| `seam.branchpoint.sdk-doc.v1\n` | **retired** (the v1 document, which bound no env; no SDK verifies it, and it is never reused) |
+| `seam.branchpoint.sdk-doc.v1\n` | **retired** (the v1 document, which bound no env; no SDK from 0.2.0 verifies it, 0.1.x readers still do, and it is never reused) |
 | `seam.branchpoint.upload-batch.v1\n` | **upload batch** signature (§9, R9.2) |
 | `seam.gate.point.v1\n` | **reserved Gate point id** (SHA-256 preimage prefix, §11.2; a public mapping, no key) |
 
@@ -535,9 +535,9 @@ MUST NOT emit one there. Readers fail closed regardless:
 - `decision_api` is not an SDK-document `assigner` value. A reader reads it — like a number, `null` or any string it
   does not know — as `unspecified` (R8.10), so the fail-soft rows apply in order: `paused`, `unsupported_bucket_version`,
   `salt_absent` or `config_invalid`. The experiment is never assigned, no receipt is written and no `seq` is
-  consumed, and every other experiment in the document is unaffected. The reader before this change (0.2.0, never
-  released) already behaves so;
-  each SDK port and OpenFeature provider tests it.
+  consumed, and every other experiment in the document is unaffected. Every published reader (0.1.0 and 0.1.1 as of 2026-11-30) already
+  behaves so, proven against the registry artifacts by `tests/compat/old_readers.py`; each SDK port and OpenFeature
+  provider also tests it in tree.
 - `owner` is a **reserved experiment member** in an SDK document. A reader (from 0.3.0) that finds it, with any value
   and even beside `assigner: sdk`, marks the entry malformed (row 7), so the same rows apply in order and it is never
   assigned. This is the reader's guard against a producer that copied the projection's `owner` but not its assigner;

@@ -23,6 +23,10 @@ uv run --script tests/conformance/conformance.py
 actionlint
 ```
 
+Old-reader check (needs PyPI and npm, so not in the gate above; `release.yml` runs it after every publish):
+`uv run --script tests/compat/old_readers.py` (every published reader + HEAD refuse `decision_api`; IP §4.4, L1-D),
+and `--self-test` (exit 0 only if every row fails). See `tests/compat/README.md`.
+
 Regenerate vectors (only for a deliberate contract change): `uv run --script reference/python/branchpoint_ref.py
 generate`, then `--check` in TS must pass unchanged, then update `SHA256SUMS` (and the sha256s in
 `contract/golden-manifest.json`).
