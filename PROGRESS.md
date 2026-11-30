@@ -57,3 +57,21 @@
   id's genesis, verified by the collector), and the whole-document refusal when the predecessor is kept.
 - TS `close()` test race fixed (it waited one tick, but signing runs on the threadpool first, #7): it failed about 1 run in 2 on main.
 - Version 0.2.0 in both SDKs (the W1 v2 reader). Release dispatch waits until the CP serves `/v2` in prd (B5).
+
+## L1-bp: decision-api assigner + lifecycle projection (wave decision-lifecycle-2026-12, 2026-11-30)
+Plan: `plans/l1-bp-decision-api-assigner.md`. Branch `l1-bp/decision-api-assigner`. One PR.
+
+### Repo map (for /implement)
+- `proto/branchpoint/v1/branchpoint.proto` — the neutral contract; `Assigner` at :36-42, `ExperimentDef` :70-92.
+- `docs/spec/branchpoint-v1.md` — normative spec; §3 fail-soft rows, §7 versioning, §8 SDK document (R8.10 enum rule).
+- `reference/python/branchpoint_ref.py`, `reference/ts/branchpoint_ref.ts` — golden generators (`generate`/`--check`).
+- `contract/golden/branchpoint{,-sdk}/` + `SHA256SUMS`; `contract/golden-manifest.json` (hub slice, 8 pinned groups — never edit).
+- `sdk/python/src/seam_branchpoint/{document,evaluate,_fake}.py`, `openfeature/` — Python core + OF provider.
+- `sdk/ts/src/{document,evaluate,fake}.ts`, `openfeature/` — TS core + OF provider.
+- `tests/conformance/conformance.py` — cross-SDK conformance (document built at :82).
+- `.github/workflows/ci.yml` — three jobs (contract, perf-python, perf-ts); buf lint/format/breaking at :80-94.
+- `docs/history/seam-experiments/` — frozen history, never edit (BP-9 stale Status at plans/branchpoint.md:868).
+
+### Phase log
+PR strategy: one PR (brief: "One unit, one PR"); P1 commit first so the L1-D barrier tests precede the contract.
+- P1 DONE 2026-11-30T07:19:04Z — PASS, Opus verifier (simple phase, tests only), 2 rounds. R1 gaps: null assigner, OF covered only (a), loose Python count, per-case sibling, TS assertion clarity. Files: sdk/python/tests/test_lifecycle_projection.py, sdk/python/tests/test_openfeature.py, sdk/ts/test/lifecycle_projection.test.ts, sdk/ts/test/openfeature.test.ts. No sdk/*/src change. Next: P2.

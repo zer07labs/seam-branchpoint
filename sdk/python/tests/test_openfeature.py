@@ -342,3 +342,27 @@ def test_initialize_after_shutdown_is_fatal(of):
     domain = f"bp-{next(_domains)}"
     api.set_provider(p, domain)  # registering it again: the API records the provider as FATAL
     assert _until(lambda: api.get_client(domain).get_provider_status() == ProviderStatus.FATAL)
+
+
+# --- L1-D barrier: a decision_api experiment is never assigned through the provider (spec §11) ----------------------
+def test_decision_api_assigner_resolves_to_the_default_with_no_receipt(of):
+    """A lifecycle-owned split (`assigner: decision_api`) must never reach an SDK document; if one does, the reader
+    reads the assigner as `unspecified` and resolves the caller default with no variant, propensity or receipt; the
+    fail-soft rows apply in order (§3)."""
+    arms = [("explore", 500), ("control", 9500)]
+    live, nosalt, paused = "01JBP9000000000000000000D1", "01JBP9000000000000000000D2", "01JBP9000000000000000000D3"
+    gate = [experiment_json("gate-live", live, SALT, arms, assigner="decision_api", decision_point="dp.gate-live"),
+            experiment_json("gate-nosalt", nosalt, SALT, arms, assigner="decision_api"),
+            experiment_json("gate-paused", paused, SALT, arms, assigner="decision_api", state="paused")]
+    del gate[1]["salt_hex"]
+    env = make_env(experiments=default_experiments() + gate)
+    _, c = of(env)
+    before = env.client.stats()["receipts_written"]
+    rows = [("gate-live", live, "config_invalid", Reason.DEFAULT), ("dp.gate-live", live, "config_invalid", Reason.DEFAULT),
+            ("gate-nosalt", nosalt, "salt_absent", Reason.DEFAULT), ("gate-paused", paused, "paused", Reason.DISABLED)]
+    for key, eid, bp, reason in rows:
+        for i in range(50):
+            d = c.get_object_details(key, DEFAULT, _ctx(f"user-{i}"))
+            assert d.value == DEFAULT and d.variant is None and d.error_code is None and d.reason == reason, key
+            assert d.flag_metadata == {"bp_reason": bp, "experiment_id": eid}, key
+    assert env.client.stats()["receipts_written"] == before

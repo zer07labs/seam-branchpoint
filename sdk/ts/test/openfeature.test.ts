@@ -459,3 +459,37 @@ describe("package boundaries", () => {
     assert.deepEqual(JSON.parse(out), { ok: true, reason: "assigned", attempts: [] });
   });
 });
+
+describe("L1-D barrier: a decision_api experiment is never assigned through the provider (spec §11)", () => {
+  test("resolves the default with no variant, propensity, receipt or evidence grade; fail-soft rows in order", async () => {
+    const arms = [{ variantId: "explore", weightBp: 500 }, { variantId: "control", weightBp: 9500 }];
+    const extra = { assigner: "decision_api" };
+    const G = { live: "01J000000000000000000000D1", nosalt: "01J000000000000000000000D2",
+      paused: "01J000000000000000000000D3" };
+    const gate = [
+      { key: "gate-live", decisionPoint: "dp.gate-live", experimentId: G.live, arms, extra },
+      { key: "gate-nosalt", experimentId: G.nosalt, salt: null, arms, extra },
+      { key: "gate-paused", experimentId: G.paused, state: "paused" as const, arms, extra },
+    ];
+    const { h, provider, obj } = await setup({ experiments: [...EXPERIMENTS, ...gate] });
+    const before = h.client.stats().receipts_written;
+    const rows: [string, string, string, string][] = [
+      ["gate-live", G.live, "config_invalid", StandardResolutionReasons.DEFAULT],
+      ["dp.gate-live", G.live, "config_invalid", StandardResolutionReasons.DEFAULT],
+      ["gate-nosalt", G.nosalt, "salt_absent", StandardResolutionReasons.DEFAULT],
+      ["gate-paused", G.paused, "paused", StandardResolutionReasons.DISABLED],
+    ];
+    for (const [key, eid, bp, reason] of rows) {
+      for (const u of units(50)) {
+        const d = await obj(key, u, 7);
+        assert.equal(d.value, 7, key);
+        assert.equal(d.reason, reason, key);
+        assert.equal(d.errorCode, undefined, key);
+        assert.equal(d.variant, undefined, key);
+        assert.deepEqual(meta(d), { bp_reason: bp, experiment_id: eid }, key);
+      }
+    }
+    assert.equal(h.client.stats().receipts_written, before);
+    await provider.onClose();
+  });
+});
