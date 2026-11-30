@@ -115,6 +115,7 @@ export function parseExperiment(e: JsonObject): ExperimentDef {
     bad = true;
     dp = undefined;
   }
+  if (Object.hasOwn(e, "owner")) bad = true; // reserved member (spec §11.3): lifecycle-owned, never assigned
   let bv = own(e, "bucket_version");
   if (typeof bv !== "string") {
     bad = true;

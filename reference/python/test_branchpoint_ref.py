@@ -21,6 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import branchpoint_ref as bp  # noqa: E402
 
 GOLDEN = bp.GOLDEN_DIR
+# Produced here, not yet in the hub manifest (spec §11.2; the hub pins it, then a re-vendor removes it from this set).
+PENDING_HUB_PIN = {"contract/golden/branchpoint/gate_point_golden.json"}
 
 
 def load(name: str) -> dict:
@@ -427,11 +429,15 @@ class SdkGolden(unittest.TestCase):
                 self.assertEqual(bp.check_sdk(d), [name])
 
     def test_hub_pinned_goldens_untouched(self) -> None:
-        # Every golden vector here (AS-0 and the SDK set) is hub-pinned, and its bytes equal the vendored manifest's sha256.
+        # Every golden vector here (AS-0 and the SDK set) is hub-pinned, and its bytes equal the vendored manifest's
+        # sha256 — except a file this repo produces that the hub has not pinned yet (PENDING_HUB_PIN). A pending file
+        # must really be unpinned, so the entry is removed in the re-vendor that pins it.
         manifest = json.loads((bp.REPO / "contract" / "golden-manifest.json").read_text("utf-8"))
         pinned = [(g["sha256"], p) for g in manifest["groups"] for p in g["copies"].get("seam-branchpoint", [])]
         on_disk = {str(f.relative_to(bp.REPO)) for d in (GOLDEN, SDK_GOLDEN) for f in d.glob("*.json")}
-        self.assertEqual({p for _, p in pinned}, on_disk)
+        self.assertTrue(PENDING_HUB_PIN <= on_disk, PENDING_HUB_PIN - on_disk)
+        self.assertFalse(PENDING_HUB_PIN & {p for _, p in pinned}, "pinned now: drop it from PENDING_HUB_PIN")
+        self.assertEqual({p for _, p in pinned}, on_disk - PENDING_HUB_PIN)
         for sha, path in pinned:
             self.assertEqual(hashlib.sha256((bp.REPO / path).read_bytes()).hexdigest(), sha, path)
         self.assertEqual(set(bp.render()), {p.name for p in GOLDEN.iterdir()})
@@ -765,6 +771,69 @@ class SdkKeyToken(unittest.TestCase):
         self.assertEqual(t["routes"]["document"]["path"], "/v2/branchpoint/sdk/document")
         self.assertEqual(t["routes"]["certificates"]["path"], "/v1/branchpoint/sdk/certificates")
         self.assertEqual(t["routes"]["receipts"]["path"], "/v1/branchpoint/receipts")
+
+
+
+class GatePoint(unittest.TestCase):
+    """Spec §11.2: the reserved Gate point id."""
+
+    def setUp(self) -> None:
+        self.g = load("gate_point_golden.json")
+
+    def test_vectors_recompute_from_their_inputs(self) -> None:
+        self.assertGreaterEqual(len(self.g["vectors"]), 6)
+        for v in self.g["vectors"]:
+            pre = bp.GATE_POINT_DOMAIN + "\n".join((v["flow"], v["env"], v["domain"])).encode()
+            self.assertEqual(pre.hex(), v["preimage_hex"])
+            digest = hashlib.sha256(pre).digest()
+            self.assertEqual(digest.hex(), v["sha256_hex"])
+            # independent base32: the stdlib alphabet, upper-cased then lowered
+            import base64
+            self.assertEqual(v["point_id"], "gate-" + base64.b32encode(digest).decode().lower()[:26])
+            self.assertEqual(len(v["point_id"]), 31)
+            self.assertRegex(v["point_id"], r"\Agate-[a-z2-7]{26}\Z")
+            self.assertTrue(bp._full(bp.POINT_RE, v["point_id"]))
+
+    def test_ids_separate_env_flow_and_domain(self) -> None:
+        ids = [v["point_id"] for v in self.g["vectors"]]
+        self.assertEqual(len(ids), len(set(ids)))
+        # no ambiguity from the separators: "a\nb" can't be forged because "\n" is outside every input grammar
+        with self.assertRaises(bp.GatePointInputInvalid):
+            bp.gate_point_id("a", "b\nc", "d")
+
+    def test_negatives_name_the_field(self) -> None:
+        self.assertEqual({n["field"] for n in self.g["negatives"]}, {"flow", "env", "domain"})
+        for n in self.g["negatives"]:
+            with self.assertRaises(bp.GatePointInputInvalid) as cm:
+                bp.gate_point_id(n["flow"], n["env"], n["domain"])
+            self.assertEqual(cm.exception.field, n["field"])
+            self.assertEqual(str(cm.exception), f"gate_point_input_invalid: {n['field']}")
+
+    def test_non_string_inputs_are_refused(self) -> None:
+        for args, field in (((None, "e", "d"), "flow"), (("f", 3, "d"), "env"), (("f", "e", b"d"), "domain")):
+            with self.assertRaises(bp.GatePointInputInvalid) as cm:
+                bp.gate_point_id(*args)  # type: ignore[arg-type]
+            self.assertEqual(cm.exception.field, field)
+
+    def test_base32_matches_rfc4648_vectors(self) -> None:
+        for i, o in (("", ""), ("f", "my"), ("fo", "mzxq"), ("foo", "mzxw6"), ("foob", "mzxw6yq"),
+                     ("fooba", "mzxw6ytb"), ("foobar", "mzxw6ytboi")):
+            self.assertEqual(bp.base32_lower(i.encode()), o)
+
+    def test_reserved_prefix(self) -> None:
+        for r in self.g["reserved_prefix"]:
+            self.assertIs(bp.is_reserved_point(r["name"]), r["reserved"], r["name"])
+
+    def test_verify_catches_a_tampered_point_id(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            for p in GOLDEN.iterdir():
+                shutil.copy(p, d / p.name)
+            g = copy.deepcopy(self.g)
+            g["vectors"][1]["point_id"] = "gate-" + "a" * 26
+            (d / "gate_point_golden.json").write_bytes(bp.dump(g))
+            errs = bp.verify_committed(d)
+            self.assertTrue(any("point_id" in e for e in errs), errs)
 
 
 if __name__ == "__main__":

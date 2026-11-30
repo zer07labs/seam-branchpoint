@@ -272,3 +272,42 @@ Re-plan `flows-w4plus-replan.md` §1.4, owner rulings Q9 and Q10; §9.7 CK3.
 - **No SDK code change.** Both are pinned by lifecycle tests in both SDKs (`tests/test_lifecycle.py`,
   `test/lifecycle.test.ts`). The SDKs move to 0.2.0 (the v2 reader from W1 has not been released yet); the release is
   dispatched only once the CP serves `/v2` (CP P8).
+
+## L1-bp: decision-api assigner and the lifecycle projection (2026-11-30)
+Plan `plans/l1-bp-decision-api-assigner.md`; integration plan r10.1 §4.4, §5.1. One-way door: Fable format review
+before merge (brief).
+- **`ASSIGNER_DECISION_API = 3`, additive.** Reusing `ASSIGNER_RUNTIME` would misstate who drew (IP §4.4). No SDK form:
+  released readers already read an unknown assigner as `unspecified` (pinned by the L1-D tests), so the SDK keeps the
+  existing fail-soft reasons and gets no `ASSIGNED_BY_DECISION_API` — a new reason would make `decision_api` a legal
+  SDK-document value and change the shared reason set in both SDKs for a value that must never appear there.
+- **The projection is a proto message with no salt-shaped field**, enforced by `tests/contract/test_proto_shape.py`.
+  Arms are the closed pair `explore`/`control` (the names decision-api signs in `explore.arm`, v2 spec §2.4), not the
+  plan's descriptive "model vs interim": one name per arm across the system. They are implied by `rate_bp`, so no
+  `arms[]`. The allocation unit is the constant `decision`, not a field (additive later if ever needed).
+  No `ExplorationArm` enum (removed on the Fable format review): no field would use it, decision-api does not import
+  this proto, and adding it later is additive while removing it is not. The arm names live in spec prose.
+- **`rate_bp` is `0..=9999`** (Fable format review, blocking): decision-api signs `explore.propensity_bp` in `1..=9999`
+  (Gate v2 spec, decision-cert v1.6 §1.7/§2.3), so 10000 would be unsignable; widening later is additive, narrowing
+  is not. `ProjectionState` became `LifecycleExplorationState` (too generic beside `State`).
+- **`lifecycle_attempt_id`, not `attempt_id`**: decision-api's Gate `attempt_id` is a Seam decision id; the
+  projection's is the lifecycle attempt (the reveal route's `attempt_id`). The spec maps the two explicitly.
+- **`decisions_rev` in the projection** is the generation the guardrail bridge carries (IP §4.4, §8 L0.5a
+  "projection generations").
+- **Runtime sections have no assigner member**, so exclusion there is a producer-only rule; spec §11.3 says so and
+  names the CP's `isSdkExperiment` default-to-runtime (`experiments.ts:683`) as the reason the projection must be
+  stored apart from experiment records.
+- **Reserved Gate point id** (spec §11.2): inputs are not normalised and are refused as `gate_point_input_invalid`
+  naming the first bad field in the order flow, env, domain; the flow grammar is the runtime's `valid_flow_id`. The id
+  carries 130 bits (IP §4.4 says 128: a hub-side erratum, reported). Vectors are produced here; the hub pins them.
+  Until it does, both "every golden is hub-pinned" tests carry an explicit `PENDING_HUB_PIN` set that fails once the
+  file is pinned, so the exemption cannot outlive the pin.
+- **`owner` is a reserved SDK-document experiment member** (0.3.0): presence alone marks the entry malformed (row 7),
+  so a producer that copies the projection's owner but not its assigner still cannot get an entry assigned. Per-entry
+  fail-soft, never a whole-document refusal (one producer bug must not take every flag down, R8.10).
+- **0.3.0 is a version bump, not a release.** The release is dispatched when the CP serves the documents that need it.
+- **Erasure tests read the reachable state, not a mock**: Python walks `gc.get_referents` from the client (fakes
+  excluded); TS reads a V8 heap snapshot because the client's state is in `#private` fields. Both self-test that a
+  retained unit is found.
+- **Guardrail-fact idempotency is per generation**: (`experiment_id`, `breach.metric`, `decisions_rev`), so a re-breach
+  after a resume (a new revision) is not swallowed. The attempt's normal close also concludes the projection, so the
+  reveal rule's `concluded` state is reachable after a successful attempt (IP §4.4 lists only offboard and abort).

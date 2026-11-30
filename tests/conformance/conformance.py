@@ -79,6 +79,10 @@ def compact(o: object) -> bytes:
 
 
 # --- the document: every layout + the golden SDK document's experiments ------------------------------------------
+LIFECYCLE_ENTRIES = {"lifecycle-decision-api": {"assigner": "decision_api"},
+                     "lifecycle-owner-tagged": {"owner": "decisions_lifecycle"}}
+
+
 def build_document() -> tuple[dict, list[str]]:
     sdk_golden = json.loads((REPO / "contract/golden/branchpoint-sdk/sdk_document_golden.json").read_text("utf-8"))
     bpa1 = json.loads((REPO / "contract/golden/branchpoint/bpa1_golden.json").read_text("utf-8"))
@@ -98,6 +102,18 @@ def build_document() -> tuple[dict, list[str]]:
              "variant_kind": lay["variant_kind"]}
         if lay["salt_present"]:
             e["salt_hex"] = salt.hex()
+        experiments.append(e)
+    # Spec §11.3: two lifecycle-owned entries no SDK may ever assign (a producer bug put them here). One carries the
+    # unknown assigner `decision_api`; the other the reserved `owner` member beside `assigner: sdk`. Both are live,
+    # salted and well-formed otherwise, so only the §11.3 rule refuses them (config_invalid in every SDK and the
+    # reference); check_reference_evaluations asserts it for every unit.
+    for n, (key, extra) in enumerate(LIFECYCLE_ENTRIES.items(), start=9001):
+        payloads = [{"lifecycle": key, "v": v} for v in ("explore", "control")]
+        e = {"arms": [{"bundle": {"content_digest": hashlib.sha256(compact(p)).hexdigest(), "payload": p},
+                       "variant_id": p["v"], "weight_bp": w} for p, w in zip(payloads, (500, 9500))],
+             "assigner": "sdk", "bucket_version": "bpa1", "budget_bp": 0, "decision_point": f"dp:{key}",
+             "experiment_id": f"01JBP9{n:020d}", "key": key, "mode": "split", "salt_hex": salt.hex(),
+             "salt_kid": bpa1["salt_kid"], "state": "live", "variant_kind": "policy", **extra}
         experiments.append(e)
     doc = {"env": ENV, "expires_at_ms": T0 + 86_400_000, "experiments": experiments, "issued_at_ms": T0 - 1_000,
            "kind": "branchpoint-sdk", "tenant": TENANT, "v": 2, "version": 1}
@@ -310,6 +326,9 @@ def check_reference_evaluations(run: dict, py: dict, doc: dict) -> int:
             checked += 1
             continue
         e = ref.evaluate(d, unit)
+        if by_dp.get(key, key) in LIFECYCLE_ENTRIES and (e.outcome, e.reason, got[0], got[7]) != \
+                ("default", "config_invalid", "default", "config_invalid"):
+            fail(f"§11.3: lifecycle entry {key!r} was not refused as config_invalid", f"reference: {e}", f"sdk: {got!r}")
         want = [e.outcome, e.variant_id if e.outcome != "default" else None, e.propensity_bp]
         have = [got[0], got[1], got[3]]
         if want != have or (e.outcome == "default" and got[7] != e.reason):

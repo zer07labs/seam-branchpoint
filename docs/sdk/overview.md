@@ -64,7 +64,8 @@ deadline settles on its own and is not counted twice).
 
 The unit id never leaves the process. Receipts carry `unit_tag` (HMAC under the experiment salt), and outcomes refer to
 receipts by id. The OpenFeature providers put only receipt evidence in `flag_metadata`. The OTel hook never emits the
-targeting key, and drops any attribute equal to it. Sentinel tests in both suites assert this.
+targeting key, and drops any attribute equal to it. Sentinel tests in both suites assert this. For subject erasure
+(what the SDKs hold, and why nothing waits on them) see [`docs/erasure.md`](../erasure.md).
 
 ## OpenFeature and OTel
 

@@ -108,6 +108,8 @@ def parse_experiment(e: dict[str, Any]) -> ExperimentDef:
     dp = e.get("decision_point")
     if not full(KEY_RE, dp):  # required (§8): a missing or unreadable decision_point marks the experiment malformed
         bad, dp = True, None
+    if "owner" in e:  # reserved member (spec §11.3): a lifecycle-owned entry is never assigned, whatever its value
+        bad = True
     en = {k: (v if isinstance(v := e.get(k), str) and v in allowed else UNSPECIFIED) for k, allowed in _ENUMS.items()}
     bv = e.get("bucket_version")
     if not isinstance(bv, str):

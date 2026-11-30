@@ -57,3 +57,27 @@
   id's genesis, verified by the collector), and the whole-document refusal when the predecessor is kept.
 - TS `close()` test race fixed (it waited one tick, but signing runs on the threadpool first, #7): it failed about 1 run in 2 on main.
 - Version 0.2.0 in both SDKs (the W1 v2 reader). Release dispatch waits until the CP serves `/v2` in prd (B5).
+
+## L1-bp: decision-api assigner + lifecycle projection (wave decision-lifecycle-2026-12, 2026-11-30)
+Plan: `plans/l1-bp-decision-api-assigner.md`. Branch `l1-bp/decision-api-assigner`. One PR.
+
+### Repo map (for /implement)
+- `proto/branchpoint/v1/branchpoint.proto` — the neutral contract; `Assigner` at :36-42, `ExperimentDef` :70-92.
+- `docs/spec/branchpoint-v1.md` — normative spec; §3 fail-soft rows, §7 versioning, §8 SDK document (R8.10 enum rule).
+- `reference/python/branchpoint_ref.py`, `reference/ts/branchpoint_ref.ts` — golden generators (`generate`/`--check`).
+- `contract/golden/branchpoint{,-sdk}/` + `SHA256SUMS`; `contract/golden-manifest.json` (hub slice, 8 pinned groups — never edit).
+- `sdk/python/src/seam_branchpoint/{document,evaluate,_fake}.py`, `openfeature/` — Python core + OF provider.
+- `sdk/ts/src/{document,evaluate,fake}.ts`, `openfeature/` — TS core + OF provider.
+- `tests/conformance/conformance.py` — cross-SDK conformance (document built at :82).
+- `.github/workflows/ci.yml` — three jobs (contract, perf-python, perf-ts); buf lint/format/breaking at :80-94.
+- `docs/history/seam-experiments/` — frozen history, never edit (BP-9 stale Status at plans/branchpoint.md:868).
+
+### Phase log
+PR strategy: one PR (brief: "One unit, one PR"); P1 commit first so the L1-D barrier tests precede the contract.
+- P1 DONE 2026-11-30T07:19:04Z — PASS, Opus verifier (simple phase, tests only), 2 rounds. R1 gaps: null assigner, OF covered only (a), loose Python count, per-case sibling, TS assertion clarity. Files: sdk/python/tests/test_lifecycle_projection.py, sdk/python/tests/test_openfeature.py, sdk/ts/test/lifecycle_projection.test.ts, sdk/ts/test/openfeature.test.ts. No sdk/*/src change. Next: P2.
+- P2 DONE 2026-11-30T07:22:50Z — PASS, Opus verifier (complex: contract; Fable format review reserved for the merge gate per brief), 1 round + 5 minor items applied (JSON number encoding, §11.1 refusal line, "derived from", ExplorationArm rationale). Files: proto, spec §3/§7/§8/§11, docs/mapping.md, tests/contract/test_proto_shape.py, ci.yml, CLAUDE.md, DECISIONS.md. Next: P3.
+- P3 DONE 2026-11-30T07:28:12Z — PASS, Opus verifier (complex: public vectors), 1 round; closed 2 gaps (validation-order + non-ASCII negatives) and added a Python RFC 4648 test. Files: both references + tests, contract/golden/branchpoint/{gate_point_golden.json,SHA256SUMS}, spec §2/§11.2. Golden gate 8/8 (new file PENDING_HUB_PIN). Next: P4.
+- P4 DONE 2026-11-30T07:35:57Z — PASS, Opus verifier (complex: SDK reader behaviour), 1 round; nits closed (owner "" pinned; comment). Files: both SDK parsers + references, P1 test files + OF tests, conformance, READMEs, spec §7/§8/§11.3, six version strings → 0.3.0. Perf: passed alone (py p99 24.3µs/21,984/s; ts 21,020/s), one run failed under host load ~12 (bound not loosened). Next: P5.
+- P5 DONE 2026-11-30T07:41:56Z — PASS, Opus verifier (simple, solo: its neighbour P4 was complex), 2 rounds; r1: unsourced additions labelled, idempotency per generation, bp_* row corrected, test limits stated. Files: spec §11.5–§11.8, docs/erasure.md, docs/status.md, README, docs/sdk/overview.md, DECISIONS.md, both erasure tests (each shown to fail on a retained unit). Next: finalization.
+- Finalization 2026-11-30T07:46:40Z — full local gate green from clean (buf lint/format/breaking, proto shape, SUMS, golden_gate 8/8, refs, py 807 incl perf / core 764 / OF 41, ts 266 incl perf, conformance 10000×20, actionlint). Final Opus verify: all deliverables mapped; 3 text gaps fixed (0.2.0 "released" wording, spec §5.1 → integration plan §5.1, README reason list). Spec-only items (projection JSON form, CP refusals, guardrail fact, reveal preconditions) are CP/decision-api behaviour, so they go in the PR body and report. No UNCONFIRMED assumptions → no reconcile. Next: ship.
+- Fable format review 2026-11-30T07:50:33Z — 1 BLOCKING fixed (rate_bp 0..=9999: decision-api signs 1..=9999). Taken pre-freeze from NON-BLOCKING: ExplorationArm removed, ProjectionState → LifecycleExplorationState, point-id golden adds trailing-newline negatives and a digit/hyphen env vector. Rest noted in the PR body.

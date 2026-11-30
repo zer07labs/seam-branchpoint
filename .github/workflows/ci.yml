@@ -93,6 +93,8 @@ jobs:
           else
             echo "::notice::base origin/$BASE_REF has no proto/ — first contract PR, breaking check has nothing to compare"
           fi
+      - name: proto shape — lifecycle projection + salt nondisclosure (spec §11)
+        run: uv run --script tests/contract/test_proto_shape.py --self-test
       - name: actionlint
         run: |
           bash <(curl -sSfL https://raw.githubusercontent.com/rhysd/actionlint/v1.7.12/scripts/download-actionlint.bash) 1.7.12

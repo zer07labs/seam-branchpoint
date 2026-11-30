@@ -39,6 +39,33 @@ enum Assigner {
   ASSIGNER_RUNTIME = 1;
   // Assigned by the SDK from this document (attested grade).
   ASSIGNER_SDK = 2;
+  // Drawn by decision-api for a lifecycle-owned exploration split (spec §11): bp2 over the assignment unit, with a
+  // salt derived from a per-(tenant, env) key that decision-api never stores, committed at READY and revealed only
+  // after the attempt's close barrier. Sealed grade (decision-api's signed answer, sealed by the runtime); no
+  // Branchpoint receipt. Carried only by `LifecycleExplorationProjection`: NEVER valid in an SDK document or a runtime
+  // `experiments` section. A reader that meets it there reads it as UNSPECIFIED and never assigns.
+  ASSIGNER_DECISION_API = 3;
+}
+
+// Who owns an experiment's lifecycle (spec §11). Ordinary Branchpoint experiments have no owner (UNSPECIFIED).
+enum ExperimentOwner {
+  EXPERIMENT_OWNER_UNSPECIFIED = 0;
+  // The decisions lifecycle (tenant x domain) owns it: minted only by `domain.ready`, carried only by the decisions
+  // document, changed only by domain CR ops; ordinary pause/stop/extend/promote/adopt are refused on it.
+  EXPERIMENT_OWNER_DECISIONS_LIFECYCLE = 1;
+}
+
+// The displayed state of a lifecycle exploration split. It follows the decisions document revision; it is never set
+// by Branchpoint.
+enum LifecycleExplorationState {
+  LIFECYCLE_EXPLORATION_STATE_UNSPECIFIED = 0;
+  // The attempt is enrolling: decision-api draws at rate_bp.
+  LIFECYCLE_EXPLORATION_STATE_LIVE = 1;
+  // Held by `domain.pause` (including a guardrail breach applied by the lifecycle owner): nothing is drawn.
+  LIFECYCLE_EXPLORATION_STATE_PAUSED = 2;
+  // Enrollment closed, the attempt aborted, or the domain offboarded. Terminal: the experiment id is single-use and
+  // never reopens, so this is the only state in which the reveal rule (spec §11.5) can permit a salt reveal.
+  LIFECYCLE_EXPLORATION_STATE_CONCLUDED = 3;
 }
 
 // What a variant's payload configures (attested-sdk.md, "variant_kind").
@@ -171,4 +198,33 @@ message Outcome {
   // Unix milliseconds.
   optional uint64 observed_at = 5;
   optional string verified_by = 6;
+}
+
+// The read-only Branchpoint projection of a decisions document's `exploration` block (spec §11.1): what the CP stores
+// and the console shows for a lifecycle-owned exploration split. decision-api draws the split; Branchpoint never
+// assigns it. The projection is excluded from every SDK document and every runtime `experiments` section.
+//
+// It deliberately has NO salt, salt_kid, commitment, key id or other bytes field: the salt is derived inside
+// decision-api from a key it never stores, its commitment is sealed in the CP's READY pre-registration, and it is
+// revealed only into the certificate after the close barrier. Nothing a `bk_` holder can read derives from it.
+// The allocation unit is always `decision` (spec §11.1), so it is not a field.
+message LifecycleExplorationProjection {
+  // ULID, ^[0-9A-HJKMNP-TV-Z]{26}$, minted by `domain.ready` for this attempt only (fresh per attempt).
+  string experiment_id = 1;
+  // Always EXPERIMENT_OWNER_DECISIONS_LIFECYCLE.
+  ExperimentOwner owner = 2;
+  // Always ASSIGNER_DECISION_API.
+  Assigner assigner = 3;
+  // The lifecycle (certification) attempt. Grammar ^[A-Za-z0-9._:-]{1,128}$. This is the `attempt_id` of
+  // decision-api's lifecycle reveal route, NOT the `attempt_id` of its Gate request (a Seam decision id).
+  string lifecycle_attempt_id = 4;
+  // The reserved Gate point id: "gate-" + 26 lowercase base32 characters (spec §11.2).
+  string point_id = 5;
+  // 0..9999: the explore arm's propensity in basis points (decision-api signs 1..9999; 0 = nothing explores, e.g. a
+  // guardrail pause). The control arm's is 10000 - rate_bp. Arms are the closed pair "explore"/"control" (spec §11.1).
+  uint32 rate_bp = 6;
+  LifecycleExplorationState state = 7;
+  // The decisions-document revision this projection reflects (1..2^53-1). The guardrail bridge carries it so the
+  // lifecycle owner's restrictive transition is generation-checked (spec §11.7).
+  uint64 decisions_rev = 8;
 }

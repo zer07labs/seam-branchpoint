@@ -16,6 +16,7 @@ The seeds below are published TEST seeds. They sign nothing outside these vector
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
@@ -81,6 +82,46 @@ def bucket(salt: bytes, experiment_id: str, unit: str) -> int:
 
 def unit_tag(salt: bytes, unit: str) -> str:
     return hmac.new(salt, TAG_DOMAIN + unit.encode("utf-8"), hashlib.sha256).digest()[:16].hex()
+
+
+# --- reserved Gate point id (spec §11.2) -------------------------------------------------------------------------
+GATE_POINT_DOMAIN = b"seam.gate.point.v1\n"
+GATE_POINT_PREFIX = "gate-"
+GATE_POINT_CHARS = 26
+GATE_FLOW_RE = re.compile(r"[A-Za-z0-9_-]{1,128}")  # seamd valid_flow_id
+GATE_ENV_RE = ENV_RE  # the §8 env label grammar
+GATE_DOMAIN_RE = re.compile(r"[A-Za-z0-9._:-]{1,128}")  # decision-api id grammar
+POINT_RE = re.compile(r"[a-z][a-z0-9-]{0,62}")  # CP and runtime decision-point grammar
+
+
+class GatePointInputInvalid(ValueError):
+    """`gate_point_input_invalid`: an input outside its grammar (the mapping is never computed for it)."""
+
+    def __init__(self, field_name: str):
+        super().__init__(f"gate_point_input_invalid: {field_name}")
+        self.field = field_name
+
+
+def gate_point_preimage(flow: str, env: str, domain: str) -> bytes:
+    for name, rx, v in (("flow", GATE_FLOW_RE, flow), ("env", GATE_ENV_RE, env), ("domain", GATE_DOMAIN_RE, domain)):
+        if not _full(rx, v):
+            raise GatePointInputInvalid(name)
+    return GATE_POINT_DOMAIN + flow.encode() + b"\n" + env.encode() + b"\n" + domain.encode()
+
+
+def base32_lower(b: bytes) -> str:
+    """RFC 4648 base32 (alphabet a-z2-7), lowercase, no padding."""
+    return base64.b32encode(b).decode("ascii").rstrip("=").lower()
+
+
+def gate_point_id(flow: str, env: str, domain: str) -> str:
+    """`"gate-" + base32_lower(sha256(preimage))[:26]`: 31 characters, inside the point grammar."""
+    return GATE_POINT_PREFIX + base32_lower(sha256(gate_point_preimage(flow, env, domain)))[:GATE_POINT_CHARS]
+
+
+def is_reserved_point(name: str) -> bool:
+    """Tenants may not declare a point whose name starts with the reserved `gate-` prefix."""
+    return name.startswith(GATE_POINT_PREFIX)
 
 
 @dataclass(frozen=True)
@@ -772,8 +813,64 @@ def build_negative() -> dict[str, object]:
     }
 
 
+GATE_POINT_CASES = [  # (flow, env, domain, why)
+    ("f", "e", "d", "minimal inputs"),
+    ("payments", "live", "dispute.triage", "a dotted domain"),
+    ("payments", "sandbox", "dispute.triage", "same flow and domain, other env: a different id"),
+    ("refunds", "live", "dispute.triage", "same domain in another flow: a different id"),
+    ("Flow_ID-9", "live", "ns:Domain_v2.x-y", "every character class of the flow and domain grammars"),
+    ("F" * 128, "e" + "z" * 31, "D" * 128, "maximum lengths (128, 32, 128)"),
+    ("payments", "eu-west-2", "dispute.triage", "an env with a digit and a hyphen"),
+]
+GATE_POINT_NEGATIVES = [  # (flow, env, domain, field)
+    ("", "live", "d", "flow"),
+    ("f" * 129, "live", "d", "flow"),
+    ("pay\nments", "live", "d", "flow"),
+    ("pay.ments", "live", "d", "flow"),
+    ("f", "Live", "d", "env"),
+    ("f", "1live", "d", "env"),
+    ("f", "e" * 33, "d", "env"),
+    ("f", "", "d", "env"),
+    ("f", "live", "", "domain"),
+    ("f", "live", "d" * 129, "domain"),
+    ("f", "live", "dispute\ntriage", "domain"),
+    ("f", "live", "dispute/triage", "domain"),
+    ("f", "live", "d\u00e9", "domain"),
+    ("pay\u00e9", "live", "d", "flow"),
+    ("f", "liv\u00e9", "d", "env"),
+    ("", "Live", "", "flow"),  # several bad fields: the first in the order flow, env, domain is named
+    ("f", "Live", "a/b", "env"),
+    ("f", "live\n", "d", "env"),  # a trailing newline: `^...$` must be a full match, never Python's `$`-before-\n
+    ("f\n", "live", "d", "flow"),
+    ("f", "live", "d\n", "domain"),
+]
+RESERVED_POINT_CASES = [("gate-x", True), ("gate-", True), ("gatex", False), ("gat-e", False), ("my-gate-x", False)]
+
+
+def build_gate_point() -> dict[str, object]:
+    cases = []
+    for flow, env, domain, why in GATE_POINT_CASES:
+        pre = gate_point_preimage(flow, env, domain)
+        cases.append({"domain": domain, "env": env, "flow": flow, "point_id": gate_point_id(flow, env, domain),
+                      "preimage_hex": pre.hex(), "sha256_hex": sha256(pre).hex(), "why": why})
+    return {
+        "chars": GATE_POINT_CHARS,
+        "domain_prefix_hex": GATE_POINT_DOMAIN.hex(),
+        "formula": 'point_id = "gate-" + base32_lower_nopad(sha256("seam.gate.point.v1\\n" || flow || "\\n" || env || '
+                   '"\\n" || domain))[0..26]',
+        "grammars": {"domain": "^[A-Za-z0-9._:-]{1,128}$", "env": "^[a-z][a-z0-9-]{0,31}$",
+                     "flow": "^[A-Za-z0-9_-]{1,128}$", "point": "^[a-z][a-z0-9-]{0,62}$"},
+        "negatives": [{"domain": d, "env": e, "error": "gate_point_input_invalid", "field": fld, "flow": f}
+                      for f, e, d, fld in GATE_POINT_NEGATIVES],
+        "prefix": GATE_POINT_PREFIX,
+        "reserved_prefix": [{"name": n, "reserved": r} for n, r in RESERVED_POINT_CASES],
+        "vectors": cases,
+    }
+
+
 BUILDERS = {
     "bpa1_golden.json": build_bpa1,
+    "gate_point_golden.json": build_gate_point,
     "unit_tag_golden.json": build_unit_tag,
     "workload_cert_golden.json": build_workload_cert,
     "receipt_chain_golden.json": build_receipt_chain,
@@ -881,6 +978,24 @@ def verify_committed(directory: Path = GOLDEN_DIR) -> list[str]:
     for case in n["cases"]:
         got = run_negative_case(case, pinned)
         expect(got == case["expect"], f"negative {case['name']}: got {got}")
+
+    gp = load("gate_point_golden.json")
+    expect(bytes.fromhex(gp["domain_prefix_hex"]) == GATE_POINT_DOMAIN, "gate_point domain")
+    for v in gp["vectors"]:
+        tag = f"gate_point {v['flow']!r}/{v['env']!r}/{v['domain']!r}"
+        pre = bytes.fromhex(v["preimage_hex"])
+        expect(pre == gate_point_preimage(v["flow"], v["env"], v["domain"]), f"{tag} preimage")
+        expect(sha256(pre).hex() == v["sha256_hex"], f"{tag} sha256")
+        expect(v["point_id"] == gate_point_id(v["flow"], v["env"], v["domain"]), f"{tag} point_id")
+        expect(_full(POINT_RE, v["point_id"]) and len(v["point_id"]) == 31, f"{tag} point grammar")
+    for n in gp["negatives"]:
+        try:
+            gate_point_id(n["flow"], n["env"], n["domain"])
+            errors.append(f"gate_point negative accepted: {n}")
+        except GatePointInputInvalid as e:
+            expect(e.field == n["field"], f"gate_point negative field {n}: got {e.field}")
+    for r in gp["reserved_prefix"]:
+        expect(is_reserved_point(r["name"]) == r["reserved"], f"gate_point reserved {r['name']!r}")
     return errors
 
 
@@ -922,6 +1037,7 @@ def parse_experiment(e: dict) -> ExperimentDef:
     """R8.10 per-experiment parse. Never raises: anything unreadable marks the experiment malformed (row 7). An unknown
     enum string maps to the proto zero ("unspecified"), so the fail-soft row order still decides the reason."""
     bad = not _full(KEY_RE, e["key"]) or not _full(KEY_RE, e.get("decision_point"))  # decision_point is required
+    bad = bad or "owner" in e  # reserved member (§11.3): a lifecycle-owned entry is never assigned, whatever its value
     en = {k: (v if isinstance(v := e.get(k), str) and v in allowed else "unspecified") for k, allowed in ENUMS.items()}
     bv = e.get("bucket_version")
     if not isinstance(bv, str):

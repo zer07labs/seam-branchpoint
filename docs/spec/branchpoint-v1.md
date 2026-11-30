@@ -1,6 +1,6 @@
 # `branchpoint.v1` — normative specification
 
-Status: **§1–§7 contract; §8–§10 SDK wires.** It changes only by a PR to this repo that regenerates the vectors and
+Status: **§1–§7 contract; §8–§10 SDK wires; §11 lifecycle-owned exploration (decision-api assigner).** It changes only by a PR to this repo that regenerates the vectors and
 updates their pinned sha256s in `contract/golden-manifest.json`.
 
 It is designed to sit alongside Seam's published experiment shape, its sealed Allocation trailer and `bp2` bucket, and
@@ -35,6 +35,7 @@ Every hash and signature input starts with a distinct domain, so nothing verifie
 | `seam.branchpoint.sdk-doc.v2\n` | **SDK document** signature (§8; never `seam-config-tenant.v1`) |
 | `seam.branchpoint.sdk-doc.v1\n` | **retired** (the v1 document, which bound no env; no SDK verifies it, and it is never reused) |
 | `seam.branchpoint.upload-batch.v1\n` | **upload batch** signature (§9, R9.2) |
+| `seam.gate.point.v1\n` | **reserved Gate point id** (SHA-256 preimage prefix, §11.2; a public mapping, no key) |
 
 ## 3. Experiment evaluation
 
@@ -108,6 +109,9 @@ unattested, never attested under a missing key.
 An experiment has exactly one assigner, fixed at Draft (`ExperimentDef.assigner`). The SDK never assigns an
 `ASSIGNER_RUNTIME` experiment: default, reason `ASSIGNED_BY_RUNTIME`, no receipt (`attested-sdk.md`, one assigner
 per experiment).
+
+`ASSIGNER_DECISION_API` (§11) is never valid in an SDK document. It has no SDK form: a reader reads it, like any
+assigner it does not know, as `unspecified`, so the rows above apply in order and it is never assigned.
 
 ### grammars
 | Field | Grammar |
@@ -241,6 +245,10 @@ it is a claim, not a timestamp anyone attests.
 ## 7. Versioning
 
 - The proto evolves under buf `WIRE_JSON` breaking checks; field numbers are never reused.
+- A new `Assigner` value is additive. Readers treat an assigner they do not know as `UNSPECIFIED` (fail-soft row 7
+  after rows 3–6), never as one they do; so `ASSIGNER_DECISION_API` (§11) changed no released reader.
+- `owner` is a reserved experiment member (§11.3). Readers from 0.3.0 treat its presence as malformed; earlier readers
+  ignore it as unknown, so the producer rule (§11.3: never emit a lifecycle entry) remains the primary guarantee.
 - A new bucket formula is a new `bucket_version`; a new receipt key set is a new receipt domain (`….receipt.v2`).
 - The proto `Outcome` is unsigned. On the SDK upload wire an outcome is covered by the batch signature (§9 R9.2);
   a per-outcome signature would be an additive message under a new domain.
@@ -290,12 +298,14 @@ as well keeps parity with `tenant` and stops a document signed for one env verif
 
 An experiment object carries the `ExperimentDef` fields in their JSON forms: `experiment_id` (ULID), `key` and
 `decision_point` (both required, `[A-Za-z0-9_.:/-]{1,128}`), `mode` (`split`|`holdout`), `state` (`live`|`paused`), `assigner`
-(`sdk`|`runtime`), `variant_kind` (`policy`|`prompt`|`model`|`toolset`|`agent`), `bucket_version` (string),
+(`sdk`|`runtime`; never `decision_api`, §11.3), `variant_kind` (`policy`|`prompt`|`model`|`toolset`|`agent`), `bucket_version` (string),
 `salt_hex` (64 hex; absent after Concluded), `salt_kid`, `budget_bp` (`0..=10000`) and `arms`: an array of
 `{"variant_id", "weight_bp", "bundle": {"content_digest": <64 hex>, "payload": <JSON object>}}`. `payload` is an object
 only (the proto's `VariantBundle.payload` is a `Struct`); non-ASCII is allowed in it, since `doc_bytes` is signed as raw
 octets and never enters receipt bytes. `content_digest` is opaque to the SDK (the reference uses
-`sha256` of the payload's compact JSON). Unknown members of the document and of an experiment are ignored.
+`sha256` of the payload's compact JSON). Unknown members of the document and of an experiment are ignored, except the
+**reserved experiment member `owner`**: an entry carrying it (any value, `null` included) is lifecycle-owned (§11.3)
+and is malformed for fail-soft row 7, so it is never assigned.
 
 ### verification
 
@@ -441,3 +451,186 @@ The SDK authenticates to the CP with its SDK key (`bk_…` id, Ed25519) as a CP 
   | other | any | fail with the code, else `http_<status>` |
 
   Every non-ok action leaves the cached document and certificate untouched (R8.11); a failure kind is a `stats()` field.
+
+## 11. Lifecycle-owned exploration (decision-api assigner)
+
+The decision lifecycle (tenant × domain, seam `docs/design/decision-lifecycle.md`) explores with a split that
+**decision-api** draws, not Branchpoint: the bp2 formula over the assignment unit, with a per-experiment salt derived
+from a per-(tenant, env) exploration key `K_x` that decision-api holds and never stores, committed at READY and
+revealed after the attempt's close barrier (integration plan r10.1 §5.1). The runtime enforces and seals the draw.
+Branchpoint holds only a **read-only projection** of the split, so the CP and console can show it beside ordinary
+experiments. This section is that projection's contract.
+
+### 11.1 The projection
+
+`LifecycleExplorationProjection` (proto) is derived from the decisions document's `exploration` block
+(`experiment_id`, `point_id`, `rate_bp`) plus the lifecycle facts the CP holds for it. Its JSON form uses the proto
+field names, the lowercase enum suffixes (`decisions_lifecycle`, `decision_api`, `live`|`paused`|`concluded`) and JSON
+**numbers** for `rate_bp` and `decisions_rev` (never protojson's string form of a `uint64`).
+
+| Field | Type | Rule |
+|---|---|---|
+| `experiment_id` | string | ULID (§3 grammar), minted by `domain.ready`, fresh per attempt, single-use: never reopened or reused |
+| `owner` | `ExperimentOwner` | always `EXPERIMENT_OWNER_DECISIONS_LIFECYCLE` |
+| `assigner` | `Assigner` | always `ASSIGNER_DECISION_API` |
+| `lifecycle_attempt_id` | string | `^[A-Za-z0-9._:-]{1,128}$`: the lifecycle (certification) attempt |
+| `point_id` | string | the reserved Gate point id (§11.2) |
+| `rate_bp` | integer | `0..=9999`: the `explore` arm's propensity; `control` is `10000 − rate_bp`. decision-api signs `1..=9999` (Gate v2 `explore.propensity_bp`: a draw that selects every case is not an exploration draw); `0` explores nothing (a paused or restricted split) |
+| `state` | `LifecycleExplorationState` | `live`, `paused` or `concluded`; follows the decisions revision, never set by Branchpoint |
+| `decisions_rev` | integer | `1..=2^53−1`: the decisions-document revision projected |
+
+- **Owner and assigner are bound.** A producer (the CP) accepts `assigner: decision_api` only with
+  `owner: decisions_lifecycle`, and `owner: decisions_lifecycle` only with `assigner: decision_api`; any other pairing,
+  an `UNSPECIFIED` enum, or a field outside its rule is refused, never stored. Ordinary pause, stop, extend, promote
+  and adopt are refused on it; its only state changes come from domain CR ops (§11.6).
+- **Arms.** The split has exactly two arms, `explore` (the model's option is executed) and `control`
+  (the interim rule decides) — the closed set decision-api signs as `explore.arm`. They are implied by `rate_bp`, so
+  the projection carries no `arms[]`.
+- **Allocation unit.** Always `decision`: the unit is the decision id of the unit's first record, or the
+  tenant-scoped business-event digest standing in for it when the domain declares one (integration plan §4.4). Never
+  `subject` or `required`. It is a constant of this section, not a field.
+- **Not flow-version content.** The projection is minted only by `domain.ready` and carried only by the decisions
+  document; it never appears in a flow version's `experiments` section, so a flow Promote or rollback can never mint a
+  new id for it (§8: a promotion mints a new `experiment_id`).
+- **`lifecycle_attempt_id`** is the `attempt_id` of decision-api's lifecycle reveal route
+  (`POST /v1/lifecycle/reveal{experiment_id, attempt_id}`). It is **not** the `attempt_id` of decision-api's Gate
+  request, which is a Seam decision id.
+
+### 11.2 Reserved Gate point id
+
+decision-api's Gate decisions for one (flow, env, domain) land on a decision point whose name every party computes
+the same way, so the CP, the runtime and decision-api never have to agree on a name out of band:
+
+```
+preimage = "seam.gate.point.v1\n" || flow || "\n" || env || "\n" || domain        (UTF-8; all three are ASCII)
+point_id = "gate-" || lower(base32_rfc4648_nopad(SHA-256(preimage)))[0..26]
+```
+
+| Input | Grammar | Source |
+|---|---|---|
+| `flow` | `^[A-Za-z0-9_-]{1,128}$` | the runtime's flow id |
+| `env` | `^[a-z][a-z0-9-]{0,31}$` | the env label (§8) |
+| `domain` | `^[A-Za-z0-9._:-]{1,128}$` | decision-api's domain id |
+
+- **Output.** 31 characters: `gate-` then 26 base32 characters (130 bits of the digest). It always matches the
+  decision-point grammar `^[a-z][a-z0-9-]{0,62}$` of the CP and runtime.
+- **Unambiguous.** `\n` is outside every input grammar, so no two distinct triples share a preimage.
+- **Input outside its grammar.** The mapping is not computed: the caller gets `gate_point_input_invalid` naming the
+  field (`flow`, `env` or `domain`), checked in that order. Nothing is normalised (no case folding, trimming or
+  Unicode handling): `Live` is not `live`.
+- **Reserved prefix.** `gate-` names belong to this mapping. A producer refuses a tenant-declared decision point whose
+  name starts with `gate-` (checked by prefix, not by recomputing the hash).
+- **Public, not secret.** The id is a deterministic name, keyed by nothing; it reveals the triple only to someone
+  who already holds it. It is not an allocation input.
+
+Vectors: `contract/golden/branchpoint/gate_point_golden.json` (preimages, digests, ids; negatives with the refused
+field; reserved-prefix cases), generated byte-identically by both references. It is produced here and pinned by the
+hub (until then it is checked by `SHA256SUMS` and both references' `--check`/`verify`).
+
+### 11.3 Exclusion from SDK documents and runtime sections
+
+A lifecycle-owned split is **never** published in an SDK document (§8) or a runtime `experiments` section. A producer
+MUST NOT emit one there. Readers fail closed regardless:
+
+- `decision_api` is not an SDK-document `assigner` value. A reader reads it — like a number, `null` or any string it
+  does not know — as `unspecified` (R8.10), so the fail-soft rows apply in order: `paused`, `unsupported_bucket_version`,
+  `salt_absent` or `config_invalid`. The experiment is never assigned, no receipt is written and no `seq` is
+  consumed, and every other experiment in the document is unaffected. The reader before this change (0.2.0, never
+  released) already behaves so;
+  each SDK port and OpenFeature provider tests it.
+- `owner` is a **reserved experiment member** in an SDK document. A reader (from 0.3.0) that finds it, with any value
+  and even beside `assigner: sdk`, marks the entry malformed (row 7), so the same rows apply in order and it is never
+  assigned. This is the reader's guard against a producer that copied the projection's `owner` but not its assigner;
+  readers before 0.3.0 ignore the member, so the producer rule above stays the primary guarantee.
+- The runtime `experiments` section has **no** assigner member: everything in it is runtime-assigned. Exclusion there
+  is purely a producer rule, with no reader-side net, so the producer check is load-bearing. (Today's CP reads any
+  experiment that is not `sdk` as runtime, `seam-control-plane src/products/branchpoint/experiments.ts:683`; the
+  projection must therefore be stored apart from ordinary experiment records, never as one with a new assigner.)
+
+### 11.4 Salt nondisclosure
+
+No field that a `bk_` holder (anyone holding an SDK key) can read derives from `K_x`:
+
+- the projection has no salt, `salt_kid`, commitment, key-id or bytes field (a proto shape test enforces it);
+- the projection never enters an SDK document (§11.3), and the CP never holds the salt: decision-api derives it
+  per use and commits to it over its status channel; the commitment lives in the CP's READY pre-registration, which
+  no SDK document carries;
+- the salt leaves decision-api only through the reveal (§11.5), into the certificate.
+
+An SDK therefore never receives a `decision_api` salt and has nothing to reveal. Ordinary `sdk` salts are SDK-document
+content by design (§3) and are unrelated to `K_x`.
+
+### 11.5 Reveal rule
+
+A lifecycle exploration salt is revealed only by decision-api, only to the certificate issuer
+(`POST /v1/lifecycle/reveal{experiment_id, attempt_id}`, where `attempt_id` is the projection's
+`lifecycle_attempt_id`, §11.1), and only when all of these hold (integration plan r10.1 §4.4 *Reveal rule*, §5.1
+*Reveal*):
+
+- the experiment's allocation unit is `decision` (always true here, §11.1; never `subject` or `required`);
+- the projection is `concluded` (`LIFECYCLE_EXPLORATION_STATE_CONCLUDED`), terminal, and its `experiment_id` is single-use:
+  it can never be reopened, reused or carried into another attempt;
+- decision-api's close barrier has passed (integration plan §5.1: enrollment close applied across the close generation, the close
+  revision applied by the runtime in every cell plus act-by and skew, and every open unit's resolution window).
+
+decision-api refuses a reveal in any other case. The CP never holds the salt (§11.4), so it has none to show. A reveal
+is single-use, bound to
+(tenant, env, experiment id, attempt id), replay-protected and audited by decision-api. Revealing for a `decision`
+unit avoids disclosing a subject-keyed allocation key; it does **not** make the evidence anonymous (decision ids
+join to cases), so reveals and joined evidence stay tenant- and auditor-scoped.
+
+An SDK never receives a `decision_api` salt (§11.3, §11.4) and therefore takes no part in a reveal. An ordinary
+`sdk` experiment's `salt_e` is SDK-document content by design (§3, §8); a concluded `sdk` experiment's entry drops it
+(fail-soft row 6). The two salts are unrelated.
+
+### 11.6 Lifecycle ownership
+
+The decisions lifecycle owns the projection; Branchpoint never changes it (integration plan §4.4 *Lifecycle
+ownership*):
+
+- **State follows the decisions document.** `live` while the attempt explores, `paused` while `domain.pause` holds it,
+  `concluded` once `domain.offboard` or an attempt abort concludes it (integration plan §4.4). This spec adds the
+  attempt's normal close as a third way in, so the reveal rule's `concluded` state (§11.5) is reachable after a
+  successful attempt. Each change arrives as a new `decisions_rev`. This spec adds that a projection with a lower
+  `decisions_rev` than the one stored is stale and is discarded.
+- **Ordinary experiment operations are refused** by the CP itself (not only the console): pause, stop, extend,
+  promote and adopt (integration plan §4.4). This spec adds reopen and every arm or rate edit. The refusal names the
+  projection as lifecycle-owned.
+- **Console.** The projection is shown as an evidence view of the domain (owner, attempt, point, rate, state) linking to
+  the domain page, with no experiment controls.
+
+### 11.7 Guardrail-fact bridge (Branchpoint side)
+
+Branchpoint's guardrail sweeper pauses an ordinary experiment by changing its record and re-signing the published
+experiments section. It must never do that to a projection: the split is not in that section, and only the decisions
+lifecycle can change it (§11.6). For a breach on a projection the sweeper instead emits a **guardrail fact** to the
+decisions lifecycle owner, which applies an idempotent, generation-checked restrictive transition
+(`domain.pause{reason: guardrail_breach}`, exploration rate 0) and publishes the decisions revision (integration plan
+§4.4 *Guardrail bridge*). The fact (JSON, integers as numbers):
+
+| Member | Rule |
+|---|---|
+| `experiment_id` | the projection's `experiment_id` |
+| `lifecycle_attempt_id` | the projection's `lifecycle_attempt_id` (the plan's `attempt_id`) |
+| `breach` | `{metric}`: the key of the guardrail metric that breached, exactly as the CP's guardrail definition names it |
+| `observed_at_ms` | Unix ms at which the sweeper observed the breach |
+| `decisions_rev` | the projection's `decisions_rev` the sweeper evaluated: the generation the plan's "generation-checked" transition checks against (this spec's field) |
+
+- **Idempotent by (`experiment_id`, `breach.metric`, `decisions_rev`).** This is the plan's "(experiment, breach)",
+  scoped to a generation: re-emitting the same fact changes nothing once applied, while a new breach of the same metric
+  after a resume (which publishes a new revision) is a new fact.
+- **The sweeper never mutates the projection** and never re-signs anything for it. Branchpoint's displayed state
+  changes only when the restrictive decisions revision arrives (§11.6).
+- **Failure.** If the owner does not acknowledge, the sweeper retries, alerts once a bound passes, and the
+  console shows **"guardrail breach not applied"** on the evidence view until the restrictive revision arrives.
+- This spec adds: a breach on a `concluded` projection emits nothing (there is nothing left to restrict).
+
+### 11.8 Bucketing: bp2, not bpa1
+
+The lifecycle draw is the runtime's **bp2** formula over the assignment unit, with a salt derived from `K_x`
+(integration plan §5.1 *The draw*). It is not `bpa1` (§3), and nothing in this repo computes it. Its vectors are the
+hub's `branchpoint_bp2_bucket` group, produced by the runtime and extended for decision-api and decision-cert, plus
+decision-api's `explore_draw_vectors` for the lifecycle additions (salt derivation, unit mapping; integration plan
+§4.6 matrix row `branchpoint_bp2_bucket`). Neither is vendored here: this contract carries only the projection, the
+point id (§11.2) and the reader rules. The `bpa1`/bp2 trap of `docs/mapping.md` (trap 2) applies: never compare a
+`bpa1` bucket with a bp2 one.
