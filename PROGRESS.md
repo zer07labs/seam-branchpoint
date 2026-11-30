@@ -101,3 +101,7 @@ PR strategy: one PR (P1+P2); P3 is the release dispatch after merge. Risk: P1 co
   docs/spec/branchpoint-v1.md, docs/ci-cost.md, both READMEs and lifecycle test headers, release.yml, DECISIONS, DEFERRED.
   Gate note: one real-clock perf test failed under host load ~10 while probes ran; passed alone at load 4.6 (bound not
   loosened). Next: finalization (full gate from clean), then ship; P3 after merge.
+- Finalization 2026-11-30 — full local gate from clean: green except the real-clock perf test (p99 51.1 µs vs 50 at host
+  load ~8 from other boards' runs; passed alone at load 4.6; no SDK source changed; CI's perf job on its own runner is
+  authoritative; bound not loosened). Final Opus verify of the cumulative diff: PASS (one README flag nit fixed). No
+  UNCONFIRMED assumptions → no reconcile. Next: ship (draft PR → CI → merge queue), then P3 release.

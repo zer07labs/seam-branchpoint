@@ -9,7 +9,7 @@ ones running in callers' processes.
 ```
 uv run --script tests/compat/old_readers.py               # every published version + HEAD as it would ship
 uv run --script tests/compat/old_readers.py --self-test   # exit 0 only if every row FAILS (the probes can fail)
-uv run --script tests/compat/old_readers.py --no-head --require 0.3.0   # release.yml, after publishing
+uv run --script tests/compat/old_readers.py --no-head --require 0.3.0 --wait 600   # release.yml, after publishing
 ```
 
 Needs network (PyPI, npm), uv and Node >= 22.18. It is not in the pre-push gate (a push must not depend on the
