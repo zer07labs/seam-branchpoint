@@ -12,6 +12,8 @@ import * as bp from "./branchpoint_ref.ts";
 import type { ExperimentDef } from "./branchpoint_ref.ts";
 
 const GOLDEN = bp.GOLDEN_DIR;
+// Produced here, not yet in the hub manifest (spec §11.2; the hub pins it, then a re-vendor removes it from this set).
+const PENDING_HUB_PIN = new Set(["contract/golden/branchpoint/gate_point_golden.json"]);
 const load = (name: string): any => JSON.parse(readFileSync(join(GOLDEN, name), "utf8"));
 const goldenNames = (): string[] => readdirSync(GOLDEN).sort();
 
@@ -45,7 +47,7 @@ const stateOf = (v: bp.Verifier): [number, number] => [v.receiptIds.size, v.hash
 describe("golden files", () => {
   test("committed bytes match render()", () => {
     const files = bp.render();
-    assert.equal(files.size, 6);
+    assert.equal(files.size, 7);
     for (const [name, data] of files) assert.ok(readFileSync(join(GOLDEN, name)).equals(data), name);
   });
 
@@ -518,11 +520,16 @@ describe("sdk golden group", () => {
       (g.copies["seam-branchpoint"] ?? []).map((p: string) => [g.sha256, p]));
     const onDisk = [bp.GOLDEN_DIR, bp.SDK_GOLDEN_DIR].flatMap((d) =>
       readdirSync(d).filter((f) => f.endsWith(".json")).map((f) => join(d, f).slice(bp.REPO.length + 1)));
-    assert.deepEqual(pinned.map(([, p]) => p).sort(), onDisk.sort());
+    // A file produced here that the hub has not pinned yet must really be unpinned (so the entry can't go stale).
+    for (const p of PENDING_HUB_PIN) {
+      assert.ok(onDisk.includes(p), p);
+      assert.ok(!pinned.some(([, q]) => q === p), `${p} is pinned now: drop it from PENDING_HUB_PIN`);
+    }
+    assert.deepEqual(pinned.map(([, p]) => p).sort(), onDisk.filter((p) => !PENDING_HUB_PIN.has(p)).sort());
     for (const [sha, p] of pinned) {
       assert.equal(createHash("sha256").update(readFileSync(join(bp.REPO, p))).digest("hex"), sha, p);
     }
-    assert.equal(bp.render().size, 6);
+    assert.equal(bp.render().size, 7);
   });
 });
 
@@ -824,5 +831,70 @@ describe("sdk-key token (§10)", () => {
   test("a fresh jti per token", () => {
     assert.notEqual(bp.sdkKeyToken(sk, bp.SDK_KEY_ID, "a", 1, Buffer.alloc(16)),
       bp.sdkKeyToken(sk, bp.SDK_KEY_ID, "a", 1, Buffer.concat([Buffer.alloc(15), Buffer.from([1])])));
+  });
+});
+
+describe("reserved Gate point id (spec §11.2)", () => {
+  const g = load("gate_point_golden.json");
+  const b32 = (buf: Buffer): string => {
+    // independent bit-string base32, distinct from the reference's accumulator loop
+    const bits = [...buf].map((x) => x.toString(2).padStart(8, "0")).join("");
+    let out = "";
+    for (let i = 0; i < bits.length; i += 5) out += "abcdefghijklmnopqrstuvwxyz234567"[parseInt(bits.slice(i, i + 5).padEnd(5, "0"), 2)];
+    return out;
+  };
+
+  test("vectors recompute from their inputs", () => {
+    assert.ok(g.vectors.length >= 6);
+    for (const v of g.vectors) {
+      const pre = Buffer.concat([bp.GATE_POINT_DOMAIN, Buffer.from([v.flow, v.env, v.domain].join("\n"), "utf8")]);
+      assert.equal(pre.toString("hex"), v.preimage_hex);
+      const digest = createHash("sha256").update(pre).digest();
+      assert.equal(digest.toString("hex"), v.sha256_hex);
+      assert.equal(v.point_id, "gate-" + b32(digest).slice(0, 26));
+      assert.equal(bp.gatePointId(v.flow, v.env, v.domain), v.point_id);
+      assert.match(v.point_id, /^gate-[a-z2-7]{26}$/);
+      assert.match(v.point_id, bp.POINT_RE);
+    }
+  });
+
+  test("base32 matches RFC 4648 test vectors", () => {
+    const rfc: [string, string][] = [["", ""], ["f", "my"], ["fo", "mzxq"], ["foo", "mzxw6"], ["foob", "mzxw6yq"], ["fooba", "mzxw6ytb"], ["foobar", "mzxw6ytboi"]];
+    for (const [i, o] of rfc) assert.equal(bp.base32Lower(Buffer.from(i)), o);
+  });
+
+  test("ids separate env, flow and domain", () => {
+    const ids = g.vectors.map((v: any) => v.point_id);
+    assert.equal(new Set(ids).size, ids.length);
+    assert.throws(() => bp.gatePointId("a", "b\nc", "d"), bp.GatePointInputInvalid);
+  });
+
+  test("negatives name the field", () => {
+    assert.deepEqual(new Set(g.negatives.map((n: any) => n.field)), new Set(["flow", "env", "domain"]));
+    for (const n of g.negatives) {
+      assert.throws(() => bp.gatePointId(n.flow, n.env, n.domain), (e: unknown) =>
+        e instanceof bp.GatePointInputInvalid && e.field === n.field && e.message === `gate_point_input_invalid: ${n.field}`);
+    }
+  });
+
+  test("non-string inputs are refused", () => {
+    const cases: [unknown[], string][] = [[[null, "e", "d"], "flow"], [["f", 3, "d"], "env"], [["f", "e", Buffer.from("d")], "domain"]];
+    for (const [args, field] of cases) {
+      assert.throws(() => (bp.gatePointId as (...a: unknown[]) => string)(...args), (e: unknown) => e instanceof bp.GatePointInputInvalid && e.field === field);
+    }
+  });
+
+  test("reserved prefix", () => {
+    for (const r of g.reserved_prefix) assert.equal(bp.isReservedPoint(r.name), r.reserved, r.name);
+  });
+
+  test("verify catches a tampered point id", () => {
+    withCopy((d) => {
+      const t = structuredClone(g);
+      t.vectors[1].point_id = "gate-" + "a".repeat(26);
+      writeFileSync(join(d, "gate_point_golden.json"), bp.dump(t));
+      const errs = bp.verifyCommitted(d);
+      assert.ok(errs.some((e) => e.includes("point_id")), JSON.stringify(errs));
+    });
   });
 });

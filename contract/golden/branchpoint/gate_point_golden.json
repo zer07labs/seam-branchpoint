@@ -1,0 +1,211 @@
+{
+  "chars": 26,
+  "domain_prefix_hex": "7365616d2e676174652e706f696e742e76310a",
+  "formula": "point_id = \"gate-\" + base32_lower_nopad(sha256(\"seam.gate.point.v1\\n\" || flow || \"\\n\" || env || \"\\n\" || domain))[0..26]",
+  "grammars": {
+    "domain": "^[A-Za-z0-9._:-]{1,128}$",
+    "env": "^[a-z][a-z0-9-]{0,31}$",
+    "flow": "^[A-Za-z0-9_-]{1,128}$",
+    "point": "^[a-z][a-z0-9-]{0,62}$"
+  },
+  "negatives": [
+    {
+      "domain": "d",
+      "env": "live",
+      "error": "gate_point_input_invalid",
+      "field": "flow",
+      "flow": ""
+    },
+    {
+      "domain": "d",
+      "env": "live",
+      "error": "gate_point_input_invalid",
+      "field": "flow",
+      "flow": "fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    {
+      "domain": "d",
+      "env": "live",
+      "error": "gate_point_input_invalid",
+      "field": "flow",
+      "flow": "pay\nments"
+    },
+    {
+      "domain": "d",
+      "env": "live",
+      "error": "gate_point_input_invalid",
+      "field": "flow",
+      "flow": "pay.ments"
+    },
+    {
+      "domain": "d",
+      "env": "Live",
+      "error": "gate_point_input_invalid",
+      "field": "env",
+      "flow": "f"
+    },
+    {
+      "domain": "d",
+      "env": "1live",
+      "error": "gate_point_input_invalid",
+      "field": "env",
+      "flow": "f"
+    },
+    {
+      "domain": "d",
+      "env": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "error": "gate_point_input_invalid",
+      "field": "env",
+      "flow": "f"
+    },
+    {
+      "domain": "d",
+      "env": "",
+      "error": "gate_point_input_invalid",
+      "field": "env",
+      "flow": "f"
+    },
+    {
+      "domain": "",
+      "env": "live",
+      "error": "gate_point_input_invalid",
+      "field": "domain",
+      "flow": "f"
+    },
+    {
+      "domain": "ddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "env": "live",
+      "error": "gate_point_input_invalid",
+      "field": "domain",
+      "flow": "f"
+    },
+    {
+      "domain": "dispute\ntriage",
+      "env": "live",
+      "error": "gate_point_input_invalid",
+      "field": "domain",
+      "flow": "f"
+    },
+    {
+      "domain": "dispute/triage",
+      "env": "live",
+      "error": "gate_point_input_invalid",
+      "field": "domain",
+      "flow": "f"
+    },
+    {
+      "domain": "dé",
+      "env": "live",
+      "error": "gate_point_input_invalid",
+      "field": "domain",
+      "flow": "f"
+    },
+    {
+      "domain": "d",
+      "env": "live",
+      "error": "gate_point_input_invalid",
+      "field": "flow",
+      "flow": "payé"
+    },
+    {
+      "domain": "d",
+      "env": "livé",
+      "error": "gate_point_input_invalid",
+      "field": "env",
+      "flow": "f"
+    },
+    {
+      "domain": "",
+      "env": "Live",
+      "error": "gate_point_input_invalid",
+      "field": "flow",
+      "flow": ""
+    },
+    {
+      "domain": "a/b",
+      "env": "Live",
+      "error": "gate_point_input_invalid",
+      "field": "env",
+      "flow": "f"
+    }
+  ],
+  "prefix": "gate-",
+  "reserved_prefix": [
+    {
+      "name": "gate-x",
+      "reserved": true
+    },
+    {
+      "name": "gate-",
+      "reserved": true
+    },
+    {
+      "name": "gatex",
+      "reserved": false
+    },
+    {
+      "name": "gat-e",
+      "reserved": false
+    },
+    {
+      "name": "my-gate-x",
+      "reserved": false
+    }
+  ],
+  "vectors": [
+    {
+      "domain": "d",
+      "env": "e",
+      "flow": "f",
+      "point_id": "gate-ytcnurot5tfhiuq6fb6w62etjx",
+      "preimage_hex": "7365616d2e676174652e706f696e742e76310a660a650a64",
+      "sha256_hex": "c4c4da45d3ecca74521e287d6f68934dc0e672229f0432481be95ec888386bdc",
+      "why": "minimal inputs"
+    },
+    {
+      "domain": "dispute.triage",
+      "env": "live",
+      "flow": "payments",
+      "point_id": "gate-vbg5wbkmsm77yxomiw44gch7wf",
+      "preimage_hex": "7365616d2e676174652e706f696e742e76310a7061796d656e74730a6c6976650a646973707574652e747269616765",
+      "sha256_hex": "a84ddb054c933ffc5dcc45b9c308ffb171771df77c133e28316efa7773bd6c6d",
+      "why": "a dotted domain"
+    },
+    {
+      "domain": "dispute.triage",
+      "env": "sandbox",
+      "flow": "payments",
+      "point_id": "gate-uxmecghjtdnjpjpzzyha7is4l3",
+      "preimage_hex": "7365616d2e676174652e706f696e742e76310a7061796d656e74730a73616e64626f780a646973707574652e747269616765",
+      "sha256_hex": "a5d84118e998da97a5f9ce0e0fa25c5eea8d8420737a605d98df698bb033dc00",
+      "why": "same flow and domain, other env: a different id"
+    },
+    {
+      "domain": "dispute.triage",
+      "env": "live",
+      "flow": "refunds",
+      "point_id": "gate-u745ojx6y4fskuaq3atbukap4f",
+      "preimage_hex": "7365616d2e676174652e706f696e742e76310a726566756e64730a6c6976650a646973707574652e747269616765",
+      "sha256_hex": "a7f9d726fec70b255010d8261a280fe14c025ad1ffe2e6e6657d081887bdf067",
+      "why": "same domain in another flow: a different id"
+    },
+    {
+      "domain": "ns:Domain_v2.x-y",
+      "env": "live",
+      "flow": "Flow_ID-9",
+      "point_id": "gate-ln3wq5q672ezhqiqmsak4awttx",
+      "preimage_hex": "7365616d2e676174652e706f696e742e76310a466c6f775f49442d390a6c6976650a6e733a446f6d61696e5f76322e782d79",
+      "sha256_hex": "5b7768761efe8993c1106480ae02d39dd40066b3592845e2662dda44a29ccce2",
+      "why": "every character class of the flow and domain grammars"
+    },
+    {
+      "domain": "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD",
+      "env": "ezzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+      "flow": "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF",
+      "point_id": "gate-fwnmadszjoqux4xcozb3z2rxer",
+      "preimage_hex": "7365616d2e676174652e706f696e742e76310a46464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646460a657a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a0a4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444",
+      "sha256_hex": "2d9ac00e594ba14bf2e27643bcea372456a3bd3f4df05ab1d939cbd1a310de05",
+      "why": "maximum lengths (128, 32, 128)"
+    }
+  ]
+}

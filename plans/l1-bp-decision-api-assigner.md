@@ -130,7 +130,7 @@ Facts that shaped the plan, verified this session:
 
 ### P3 — Reserved Gate point-id mapping + parity vectors
 - **Risk:** complex
-- **Status:** TODO
+- **Status:** DONE (1 round PASS + gaps closed: multi-bad-field and non-ASCII flow/env negatives, Python RFC 4648 test. Golden array is `vectors[]` not `cases[]`; the new golden is unpinned until the hub pins it, so both "every golden is hub-pinned" tests carry a PENDING_HUB_PIN set that must really be unpinned. Cross-repo, for the report: IP §4.4 says 128 bits, the id carries 130; decision-api's flow-id grammar `[A-Za-z0-9._:-]` is broader than the runtime's, so it must pass the runtime flow id)
 - **Delivers:** `gate_point_id(flow, env, domain)` in both references; `contract/golden/branchpoint/gate_point_golden.json`
   (new, unpinned) emitted byte-identically by both; spec §11.2.
 - **Depends on:** P2 (spec §11 exists).

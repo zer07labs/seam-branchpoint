@@ -91,6 +91,55 @@ export function bucket(salt: Buffer, experimentId: string, unit: string): number
 export const unitTag = (salt: Buffer, unit: string): string =>
   hex(hmac(salt, Buffer.concat([TAG_DOMAIN, utf8(unit)])).subarray(0, 16));
 
+// --- reserved Gate point id (spec §11.2) -----------------------------------------------------------------------
+export const GATE_POINT_DOMAIN = utf8("seam.gate.point.v1\n");
+export const GATE_POINT_PREFIX = "gate-";
+const GATE_POINT_CHARS = 26;
+const GATE_FLOW_RE = /^[A-Za-z0-9_-]{1,128}$/; // seamd valid_flow_id
+const GATE_DOMAIN_RE = /^[A-Za-z0-9._:-]{1,128}$/; // decision-api id grammar
+export const POINT_RE = /^[a-z][a-z0-9-]{0,62}$/; // CP and runtime decision-point grammar
+
+/** `gate_point_input_invalid`: an input outside its grammar (the mapping is never computed for it). */
+export class GatePointInputInvalid extends Error {
+  readonly field: string;
+  constructor(field: string) {
+    super(`gate_point_input_invalid: ${field}`);
+    this.field = field;
+  }
+}
+
+export function gatePointPreimage(flow: string, env: string, domain: string): Buffer {
+  const checks: [string, RegExp, string][] = [["flow", GATE_FLOW_RE, flow], ["env", ENV_RE, env], ["domain", GATE_DOMAIN_RE, domain]];
+  for (const [name, re, v] of checks) if (!full(re, v)) throw new GatePointInputInvalid(name);
+  return Buffer.concat([GATE_POINT_DOMAIN, utf8(flow), utf8("\n"), utf8(env), utf8("\n"), utf8(domain)]);
+}
+
+/** RFC 4648 base32 (alphabet a-z2-7), lowercase, no padding. */
+export function base32Lower(b: Buffer): string {
+  const alphabet = "abcdefghijklmnopqrstuvwxyz234567";
+  let out = "";
+  let acc = 0;
+  let bits = 0;
+  for (const byte of b) {
+    acc = (acc << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += alphabet[(acc >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+    acc &= (1 << bits) - 1;
+  }
+  if (bits > 0) out += alphabet[(acc << (5 - bits)) & 31];
+  return out;
+}
+
+/** `"gate-" + base32Lower(sha256(preimage))[0..26]`: 31 characters, inside the point grammar. */
+export const gatePointId = (flow: string, env: string, domain: string): string =>
+  GATE_POINT_PREFIX + base32Lower(sha256(gatePointPreimage(flow, env, domain))).slice(0, GATE_POINT_CHARS);
+
+/** Tenants may not declare a point whose name starts with the reserved `gate-` prefix. */
+export const isReservedPoint = (name: string): boolean => name.startsWith(GATE_POINT_PREFIX);
+
 export interface Arm {
   variant_id: string;
   weight_bp: number;
@@ -858,8 +907,54 @@ function buildNegative(): unknown {
   };
 }
 
+const GATE_POINT_CASES: [string, string, string, string][] = [
+  ["f", "e", "d", "minimal inputs"],
+  ["payments", "live", "dispute.triage", "a dotted domain"],
+  ["payments", "sandbox", "dispute.triage", "same flow and domain, other env: a different id"],
+  ["refunds", "live", "dispute.triage", "same domain in another flow: a different id"],
+  ["Flow_ID-9", "live", "ns:Domain_v2.x-y", "every character class of the flow and domain grammars"],
+  ["F".repeat(128), "e" + "z".repeat(31), "D".repeat(128), "maximum lengths (128, 32, 128)"],
+];
+const GATE_POINT_NEGATIVES: [string, string, string, string][] = [
+  ["", "live", "d", "flow"],
+  ["f".repeat(129), "live", "d", "flow"],
+  ["pay\nments", "live", "d", "flow"],
+  ["pay.ments", "live", "d", "flow"],
+  ["f", "Live", "d", "env"],
+  ["f", "1live", "d", "env"],
+  ["f", "e".repeat(33), "d", "env"],
+  ["f", "", "d", "env"],
+  ["f", "live", "", "domain"],
+  ["f", "live", "d".repeat(129), "domain"],
+  ["f", "live", "dispute\ntriage", "domain"],
+  ["f", "live", "dispute/triage", "domain"],
+  ["f", "live", "d\u00e9", "domain"],
+  ["pay\u00e9", "live", "d", "flow"],
+  ["f", "liv\u00e9", "d", "env"],
+  ["", "Live", "", "flow"], // several bad fields: the first in the order flow, env, domain is named
+  ["f", "Live", "a/b", "env"],
+];
+const RESERVED_POINT_CASES: [string, boolean][] = [["gate-x", true], ["gate-", true], ["gatex", false], ["gat-e", false], ["my-gate-x", false]];
+
+function buildGatePoint(): unknown {
+  return {
+    chars: GATE_POINT_CHARS,
+    domain_prefix_hex: hex(GATE_POINT_DOMAIN),
+    formula: 'point_id = "gate-" + base32_lower_nopad(sha256("seam.gate.point.v1\\n" || flow || "\\n" || env || "\\n" || domain))[0..26]',
+    grammars: { domain: "^[A-Za-z0-9._:-]{1,128}$", env: "^[a-z][a-z0-9-]{0,31}$", flow: "^[A-Za-z0-9_-]{1,128}$", point: "^[a-z][a-z0-9-]{0,62}$" },
+    negatives: GATE_POINT_NEGATIVES.map(([flow, env, domain, field]) => ({ domain, env, error: "gate_point_input_invalid", field, flow })),
+    prefix: GATE_POINT_PREFIX,
+    reserved_prefix: RESERVED_POINT_CASES.map(([name, reserved]) => ({ name, reserved })),
+    vectors: GATE_POINT_CASES.map(([flow, env, domain, why]) => {
+      const pre = gatePointPreimage(flow, env, domain);
+      return { domain, env, flow, point_id: gatePointId(flow, env, domain), preimage_hex: hex(pre), sha256_hex: hex(sha256(pre)), why };
+    }),
+  };
+}
+
 const BUILDERS: [string, () => unknown][] = [
   ["bpa1_golden.json", buildBpa1],
+  ["gate_point_golden.json", buildGatePoint],
   ["unit_tag_golden.json", buildUnitTag],
   ["workload_cert_golden.json", buildWorkloadCert],
   ["receipt_chain_golden.json", buildReceiptChain],
@@ -992,6 +1087,26 @@ export function verifyCommitted(dir: string = GOLDEN_DIR): string[] {
     const got = runNegativeCase(kc, pinned);
     expect(sameJson(got, kc.expect), `negative ${kc.name}: got ${JSON.stringify(got)}`);
   }
+
+  const gp = load("gate_point_golden.json");
+  expect(unhex(gp.domain_prefix_hex).equals(GATE_POINT_DOMAIN), "gate_point domain");
+  for (const v of gp.vectors) {
+    const tag = `gate_point ${q(v.flow)}/${q(v.env)}/${q(v.domain)}`;
+    const pre = unhex(v.preimage_hex);
+    expect(pre.equals(gatePointPreimage(v.flow, v.env, v.domain)), `${tag} preimage`);
+    expect(hex(sha256(pre)) === v.sha256_hex, `${tag} sha256`);
+    expect(v.point_id === gatePointId(v.flow, v.env, v.domain), `${tag} point_id`);
+    expect(full(POINT_RE, v.point_id) && v.point_id.length === 31, `${tag} point grammar`);
+  }
+  for (const n of gp.negatives) {
+    try {
+      gatePointId(n.flow, n.env, n.domain);
+      errors.push(`gate_point negative accepted: ${JSON.stringify(n)}`);
+    } catch (e) {
+      expect(e instanceof GatePointInputInvalid && e.field === n.field, `gate_point negative field ${JSON.stringify(n)}`);
+    }
+  }
+  for (const r of gp.reserved_prefix) expect(isReservedPoint(r.name) === r.reserved, `gate_point reserved ${q(r.name)}`);
   return errors;
 }
 
