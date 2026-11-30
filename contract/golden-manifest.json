@@ -130,6 +130,19 @@
         ]
       },
       "source": "seam-branchpoint"
+    },
+    {
+      "name": "branchpoint_gate_point",
+      "sha256": "8c11107d283cf89a9c169bf9151d72dfd7199f5014f5958b7bd607da23cf50e7",
+      "copies": {
+        "seam-branchpoint": [
+          "contract/golden/branchpoint/gate_point_golden.json"
+        ],
+        "seam-control-plane": [
+          "contract/vendor/seam-branchpoint/branchpoint/gate_point_golden.json"
+        ]
+      },
+      "source": "seam-branchpoint"
     }
   ]
 }
