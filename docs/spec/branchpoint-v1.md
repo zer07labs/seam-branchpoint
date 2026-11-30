@@ -247,6 +247,8 @@ it is a claim, not a timestamp anyone attests.
 - The proto evolves under buf `WIRE_JSON` breaking checks; field numbers are never reused.
 - A new `Assigner` value is additive. Readers treat an assigner they do not know as `UNSPECIFIED` (fail-soft row 7
   after rows 3–6), never as one they do; so `ASSIGNER_DECISION_API` (§11) changed no released reader.
+- `owner` is a reserved experiment member (§11.3). Readers from 0.3.0 treat its presence as malformed; earlier readers
+  ignore it as unknown, so the producer rule (§11.3: never emit a lifecycle entry) remains the primary guarantee.
 - A new bucket formula is a new `bucket_version`; a new receipt key set is a new receipt domain (`….receipt.v2`).
 - The proto `Outcome` is unsigned. On the SDK upload wire an outcome is covered by the batch signature (§9 R9.2);
   a per-outcome signature would be an additive message under a new domain.
@@ -301,7 +303,9 @@ An experiment object carries the `ExperimentDef` fields in their JSON forms: `ex
 `{"variant_id", "weight_bp", "bundle": {"content_digest": <64 hex>, "payload": <JSON object>}}`. `payload` is an object
 only (the proto's `VariantBundle.payload` is a `Struct`); non-ASCII is allowed in it, since `doc_bytes` is signed as raw
 octets and never enters receipt bytes. `content_digest` is opaque to the SDK (the reference uses
-`sha256` of the payload's compact JSON). Unknown members of the document and of an experiment are ignored.
+`sha256` of the payload's compact JSON). Unknown members of the document and of an experiment are ignored, except the
+**reserved experiment member `owner`**: an entry carrying it (any value, `null` included) is lifecycle-owned (§11.3)
+and is malformed for fail-soft row 7, so it is never assigned.
 
 ### verification
 
@@ -533,6 +537,10 @@ MUST NOT emit one there. Readers fail closed regardless:
   `salt_absent` or `config_invalid`. The experiment is never assigned, no receipt is written and no `seq` is
   consumed, and every other experiment in the document is unaffected. Released readers (0.2.0) already behave so;
   each SDK port and OpenFeature provider tests it.
+- `owner` is a **reserved experiment member** in an SDK document. A reader (from 0.3.0) that finds it, with any value
+  and even beside `assigner: sdk`, marks the entry malformed (row 7), so the same rows apply in order and it is never
+  assigned. This is the reader's guard against a producer that copied the projection's `owner` but not its assigner;
+  readers before 0.3.0 ignore the member, so the producer rule above stays the primary guarantee.
 - The runtime `experiments` section has **no** assigner member: everything in it is runtime-assigned. Exclusion there
   is purely a producer rule, with no reader-side net, so the producer check is load-bearing. (Today's CP reads any
   experiment that is not `sdk` as runtime, `seam-control-plane src/products/branchpoint/experiments.ts:683`; the

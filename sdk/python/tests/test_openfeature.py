@@ -366,3 +366,19 @@ def test_decision_api_assigner_resolves_to_the_default_with_no_receipt(of):
             assert d.value == DEFAULT and d.variant is None and d.error_code is None and d.reason == reason, key
             assert d.flag_metadata == {"bp_reason": bp, "experiment_id": eid}, key
     assert env.client.stats()["receipts_written"] == before
+
+
+def test_owner_tagged_experiment_resolves_to_the_default_with_no_receipt(of):
+    """0.3.0 (spec §11.3): an entry carrying the reserved `owner` member is never assigned, even with `assigner: sdk`."""
+    eid = "01JBP9000000000000000000D6"
+    e = experiment_json("owned-sdk", eid, SALT, [("explore", 500), ("control", 9500)], decision_point="dp.owned-sdk")
+    e["owner"] = "decisions_lifecycle"
+    env = make_env(experiments=default_experiments() + [e])
+    _, c = of(env)
+    before = env.client.stats()["receipts_written"]
+    for key in ("owned-sdk", "dp.owned-sdk"):
+        for i in range(50):
+            d = c.get_object_details(key, DEFAULT, _ctx(f"user-{i}"))
+            assert d.value == DEFAULT and d.variant is None and d.error_code is None and d.reason == Reason.DEFAULT
+            assert d.flag_metadata == {"bp_reason": "config_invalid", "experiment_id": eid}
+    assert env.client.stats()["receipts_written"] == before

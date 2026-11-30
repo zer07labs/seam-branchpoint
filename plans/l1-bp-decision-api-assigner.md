@@ -158,7 +158,7 @@ Facts that shaped the plan, verified this session:
 
 ### P4 — SDK readers: lifecycle ownership + salt nondisclosure; version 0.3.0
 - **Risk:** complex
-- **Status:** TODO
+- **Status:** DONE (1 round PASS; nits closed: `owner: ""` pinned, conformance comment. Six version strings changed, four checked by release.yml; perf passed alone, failed once under host load avg ~12)
 - **Delivers:** new reader rule: an SDK-document experiment carrying an **`owner` member** (any value) is lifecycle-owned
   and never assigned (fail-soft rows in order; `config_invalid` for a live, salted entry) (old readers ignore unknown members; new readers fail closed even if a producer also wrote
   `assigner: sdk`). Salt-nondisclosure tests. Cross-SDK conformance covers both. READMEs + version 0.3.0.

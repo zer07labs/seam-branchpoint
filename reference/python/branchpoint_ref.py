@@ -1033,6 +1033,7 @@ def parse_experiment(e: dict) -> ExperimentDef:
     """R8.10 per-experiment parse. Never raises: anything unreadable marks the experiment malformed (row 7). An unknown
     enum string maps to the proto zero ("unspecified"), so the fail-soft row order still decides the reason."""
     bad = not _full(KEY_RE, e["key"]) or not _full(KEY_RE, e.get("decision_point"))  # decision_point is required
+    bad = bad or "owner" in e  # reserved member (§11.3): a lifecycle-owned entry is never assigned, whatever its value
     en = {k: (v if isinstance(v := e.get(k), str) and v in allowed else "unspecified") for k, allowed in ENUMS.items()}
     bv = e.get("bucket_version")
     if not isinstance(bv, str):

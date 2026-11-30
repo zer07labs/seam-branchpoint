@@ -493,3 +493,26 @@ describe("L1-D barrier: a decision_api experiment is never assigned through the 
     await provider.onClose();
   });
 });
+
+describe("0.3.0: an owner-tagged experiment is never assigned through the provider (spec §11.3)", () => {
+  test("resolves the default with bp_reason config_invalid, even beside assigner: sdk", async () => {
+    const eid = "01J000000000000000000000D6";
+    const e = { key: "owned-sdk", decisionPoint: "dp.owned-sdk", experimentId: eid,
+      arms: [{ variantId: "explore", weightBp: 500 }, { variantId: "control", weightBp: 9500 }],
+      extra: { owner: "decisions_lifecycle" } };
+    const { h, provider, obj } = await setup({ experiments: [...EXPERIMENTS, e] });
+    const before = h.client.stats().receipts_written;
+    for (const key of ["owned-sdk", "dp.owned-sdk"]) {
+      for (const u of units(50)) {
+        const d = await obj(key, u, 7);
+        assert.equal(d.value, 7, key);
+        assert.equal(d.reason, StandardResolutionReasons.DEFAULT, key);
+        assert.equal(d.errorCode, undefined, key);
+        assert.equal(d.variant, undefined, key);
+        assert.deepEqual(meta(d), { bp_reason: "config_invalid", experiment_id: eid }, key);
+      }
+    }
+    assert.equal(h.client.stats().receipts_written, before);
+    await provider.onClose();
+  });
+});

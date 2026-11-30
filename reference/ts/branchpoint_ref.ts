@@ -1162,6 +1162,7 @@ export const docMessage = (tenant: string, env: string, docBytes: Buffer, domain
 /** R8.10 per-experiment parse. Never throws; unknown enum strings map to "unspecified" (row order still decides). */
 export function parseExperiment(e: Record<string, unknown>): ExperimentDef {
   let bad = !full(KEY_RE, e.key) || !full(KEY_RE, get(e, "decision_point")); // decision_point is required
+  if (Object.hasOwn(e, "owner")) bad = true; // reserved member (§11.3): a lifecycle-owned entry is never assigned
   const en: Record<string, string> = {};
   for (const [k, allowed] of Object.entries(ENUMS)) {
     const v = get(e, k);

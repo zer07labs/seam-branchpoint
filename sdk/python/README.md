@@ -44,6 +44,14 @@ signed body names another env); a document signed for another env fails the sign
 experiment must carry a `decision_point`; an entry without one is `config_invalid`, and the rest of the document
 still serves.
 
+**Lifecycle-owned experiments are never assigned** (spec §11.3). The decision lifecycle's exploration split is drawn by
+decision-api, not by an SDK, and never belongs in an SDK document. If one appears anyway, 0.3.0 refuses it per entry:
+an experiment with `assigner` = `decision_api` (an assigner this SDK does not know reads as `unspecified`, as in 0.2.0)
+or carrying the reserved `owner` member (any value, even beside `assigner` = `sdk`; new in 0.3.0) returns the caller
+default with no receipt. The fail-soft rows still apply in order, so the reason is `paused`, `salt_absent` or
+`ASSIGNED_BY_RUNTIME` where one of those comes first, else `config_invalid`. No bucket or `unit_tag` is computed for it.
+Reasons, `stats()` keys and `flag_metadata` keys are unchanged.
+
 ## Primitives
 
 | Module | What it does |

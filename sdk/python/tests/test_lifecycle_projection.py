@@ -3,8 +3,9 @@ that decision-api draws — is never assigned by an SDK. It is never valid in an
 one there, a reader reads the unknown assigner as `unspecified` and the fail-soft rows apply in order (§3): the
 caller default, no receipt, no `seq`, while every other experiment in the same document keeps assigning.
 
-These tests run against the reader as released (0.2.0 had no knowledge of `decision_api`), so they pin the old-reader
-refusal the integration plan relies on (IP r10.1 §4.4)."""
+The `decision_api` cases need no reader change: they passed against 0.2.0 as released (which knew nothing of
+`decision_api`), so they pin the old-reader refusal the integration plan relies on (IP r10.1 §4.4). The `owner` cases
+are the 0.3.0 rule: `owner` is a reserved experiment member (§11.3)."""
 
 from __future__ import annotations
 
@@ -13,18 +14,34 @@ import pytest
 from _env import EID_SPLIT, L2_ARMS, SALT, make_env, ready
 
 from seam_branchpoint._fake import experiment_json
+from seam_branchpoint.document import parse_experiment
+from seam_branchpoint.evaluate import evaluate
 
 EID_LIVE = "01JBP9000000000000000000D1"
 EID_NOSALT = "01JBP9000000000000000000D2"
 EID_PAUSED = "01JBP9000000000000000000D3"
 EID_NUM = "01JBP9000000000000000000D4"
 EID_NULL = "01JBP9000000000000000000D5"
+EID_OWNED = "01JBP9000000000000000000D6"
+EID_OWNER_NULL = "01JBP9000000000000000000D7"
+EID_OWNED_PAUSED = "01JBP9000000000000000000D8"
+EID_OWNED_RUNTIME = "01JBP9000000000000000000D9"
+EID_OWNED_NOSALT = "01JBP900000000000000000DA0"
+EID_OWNER_EMPTY = "01JBP900000000000000000DA1"
 
 EXPLORE_ARMS = [("explore", 500), ("control", 9500)]
 
 
 def _projected(key: str, eid: str, **kw) -> dict:
     return experiment_json(key, eid, SALT, EXPLORE_ARMS, assigner="decision_api", decision_point=f"dp.{key}", **kw)
+
+
+def _owned(key: str, eid: str, owner: object = "decisions_lifecycle", **kw) -> dict:
+    """0.3.0 rule (spec §11.3): `owner` is a reserved experiment member. Its presence alone, whatever the value and even
+    beside `assigner: sdk`, marks the entry lifecycle-owned and never assigned."""
+    e = experiment_json(key, eid, SALT, EXPLORE_ARMS, decision_point=f"dp.{key}", **kw)
+    e["owner"] = owner
+    return e
 
 
 def _experiments() -> list[dict]:
@@ -34,6 +51,8 @@ def _experiments() -> list[dict]:
     numeric["assigner"] = 3  # a non-string assigner (e.g. a proto enum number leaked as JSON) is also unspecified
     null = _projected("gate-null", EID_NULL)
     null["assigner"] = None
+    owned_nosalt = _owned("owned-nosalt", EID_OWNED_NOSALT)
+    del owned_nosalt["salt_hex"]
     return [
         experiment_json("checkout", EID_SPLIT, SALT, L2_ARMS, decision_point="dp.checkout"),
         _projected("gate-live", EID_LIVE),
@@ -41,6 +60,12 @@ def _experiments() -> list[dict]:
         _projected("gate-paused", EID_PAUSED, state="paused"),
         numeric,
         null,
+        _owned("owned-sdk", EID_OWNED),  # a producer bug that also wrote assigner: sdk
+        _owned("owned-null", EID_OWNER_NULL, owner=None),  # presence, not value
+        _owned("owned-empty", EID_OWNER_EMPTY, owner=""),
+        _owned("owned-paused", EID_OWNED_PAUSED, state="paused"),
+        _owned("owned-runtime", EID_OWNED_RUNTIME, assigner="runtime"),
+        owned_nosalt,
     ]
 
 
@@ -51,6 +76,13 @@ CASES = [
     ("gate-paused", EID_PAUSED, "paused"),          # row 4 precedes row 7
     ("gate-num", EID_NUM, "config_invalid"),
     ("gate-null", EID_NULL, "config_invalid"),
+    ("owned-sdk", EID_OWNED, "config_invalid"),         # owner wins over assigner: sdk
+    ("dp.owned-sdk", EID_OWNED, "config_invalid"),
+    ("owned-null", EID_OWNER_NULL, "config_invalid"),
+    ("owned-empty", EID_OWNER_EMPTY, "config_invalid"),
+    ("owned-paused", EID_OWNED_PAUSED, "paused"),       # row 4 precedes row 7
+    ("owned-runtime", EID_OWNED_RUNTIME, "ASSIGNED_BY_RUNTIME"),  # row 3 precedes row 7
+    ("owned-nosalt", EID_OWNED_NOSALT, "salt_absent"),  # row 6 precedes row 7
 ]
 
 
@@ -90,3 +122,22 @@ def test_sibling_experiment_still_assigns_and_receipts(env):
     c.flush()
     uploaded = env.uploaded_receipts()
     assert uploaded and {r["experiment_id"] for r in uploaded} == {EID_SPLIT}
+
+
+@pytest.mark.parametrize("entry", _experiments()[1:], ids=lambda e: e["key"])
+def test_nothing_keyed_is_computed_for_a_lifecycle_entry(entry):
+    """Salt nondisclosure, the reader's half (§11.4): no bucket and no unit_tag is ever derived from such an entry's
+    salt, so nothing keyed by it can leave in a receipt, an upload or flag metadata."""
+    d = parse_experiment(entry)
+    for i in range(500):
+        ev = evaluate(d, f"unit-{i}")
+        assert (ev.outcome, ev.receipt, ev.bucket, ev.unit_tag) == ("default", False, None, ""), entry["key"]
+
+
+def test_owner_member_is_the_only_difference():
+    """The same entry without `owner` assigns: the refusal comes from the reserved member, not from anything else."""
+    e = _owned("owned-sdk", EID_OWNED)
+    assert parse_experiment(e).malformed
+    del e["owner"]
+    assert not parse_experiment(e).malformed
+    assert evaluate(parse_experiment(e), "unit-0").receipt
