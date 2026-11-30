@@ -74,7 +74,7 @@ Facts that shaped the plan, verified this session:
 
 ### P2 — Contract: additive enum + read-only projection shape (ONE-WAY DOOR; Fable format review)
 - **Risk:** complex
-- **Status:** DONE (1 round PASS; added: JSON numbers for rate_bp/decisions_rev, refusal line in §11.1, spec says runtime sections have no assigner member so exclusion there is producer-only)
+- **Status:** DONE (Fable format review at the merge gate changed: `rate_bp` 0..=9999 (blocking: decision-api signs 1..=9999), `ExplorationArm` removed, `ProjectionState` → `LifecycleExplorationState`. Earlier: 1 round PASS; added: JSON numbers for rate_bp/decisions_rev, refusal line in §11.1, spec says runtime sections have no assigner member so exclusion there is producer-only)
 - **Delivers:** `ASSIGNER_DECISION_API = 3`; enums `ExperimentOwner` and `ExplorationArm`, `ProjectionState`; message
   `LifecycleExplorationProjection`; spec §11 (projection, SDK exclusion, old-reader refusal); §3/§8/§7 cross-refs; a
   proto shape test that enforces salt nondisclosure structurally.

@@ -284,8 +284,11 @@ before merge (brief).
   Arms are the closed pair `explore`/`control` (the names decision-api signs in `explore.arm`, v2 spec §2.4), not the
   plan's descriptive "model vs interim": one name per arm across the system. They are implied by `rate_bp`, so no
   `arms[]`. The allocation unit is the constant `decision`, not a field (additive later if ever needed).
-  `ExplorationArm` is defined with no field using it on purpose: it freezes the closed arm set under `buf breaking`
-  for the spec, the CP's evidence view and decision-api's `explore.arm`, at the cost of a small wire-unused surface.
+  No `ExplorationArm` enum (removed on the Fable format review): no field would use it, decision-api does not import
+  this proto, and adding it later is additive while removing it is not. The arm names live in spec prose.
+- **`rate_bp` is `0..=9999`** (Fable format review, blocking): decision-api signs `explore.propensity_bp` in `1..=9999`
+  (Gate v2 spec, decision-cert v1.6 §1.7/§2.3), so 10000 would be unsignable; widening later is additive, narrowing
+  is not. `ProjectionState` became `LifecycleExplorationState` (too generic beside `State`).
 - **`lifecycle_attempt_id`, not `attempt_id`**: decision-api's Gate `attempt_id` is a Seam decision id; the
   projection's is the lifecycle attempt (the reveal route's `attempt_id`). The spec maps the two explicitly.
 - **`decisions_rev` in the projection** is the generation the guardrail bridge carries (IP §4.4, §8 L0.5a

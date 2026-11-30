@@ -820,6 +820,7 @@ GATE_POINT_CASES = [  # (flow, env, domain, why)
     ("refunds", "live", "dispute.triage", "same domain in another flow: a different id"),
     ("Flow_ID-9", "live", "ns:Domain_v2.x-y", "every character class of the flow and domain grammars"),
     ("F" * 128, "e" + "z" * 31, "D" * 128, "maximum lengths (128, 32, 128)"),
+    ("payments", "eu-west-2", "dispute.triage", "an env with a digit and a hyphen"),
 ]
 GATE_POINT_NEGATIVES = [  # (flow, env, domain, field)
     ("", "live", "d", "flow"),
@@ -839,6 +840,9 @@ GATE_POINT_NEGATIVES = [  # (flow, env, domain, field)
     ("f", "liv\u00e9", "d", "env"),
     ("", "Live", "", "flow"),  # several bad fields: the first in the order flow, env, domain is named
     ("f", "Live", "a/b", "env"),
+    ("f", "live\n", "d", "env"),  # a trailing newline: `^...$` must be a full match, never Python's `$`-before-\n
+    ("f\n", "live", "d", "flow"),
+    ("f", "live", "d\n", "domain"),
 ]
 RESERVED_POINT_CASES = [("gate-x", True), ("gate-", True), ("gatex", False), ("gat-e", False), ("my-gate-x", False)]
 

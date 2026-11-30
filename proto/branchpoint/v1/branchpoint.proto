@@ -55,27 +55,17 @@ enum ExperimentOwner {
   EXPERIMENT_OWNER_DECISIONS_LIFECYCLE = 1;
 }
 
-// The two arms of a lifecycle exploration split (spec §11). JSON forms "explore" and "control", the same closed set
-// as decision-api's signed `explore.arm`.
-enum ExplorationArm {
-  EXPLORATION_ARM_UNSPECIFIED = 0;
-  // Selected by the draw: the model's option is executed (propensity rate_bp).
-  EXPLORATION_ARM_EXPLORE = 1;
-  // Drew and was not selected: the interim rule decides (propensity 10000 - rate_bp).
-  EXPLORATION_ARM_CONTROL = 2;
-}
-
 // The displayed state of a lifecycle exploration split. It follows the decisions document revision; it is never set
 // by Branchpoint.
-enum ProjectionState {
-  PROJECTION_STATE_UNSPECIFIED = 0;
+enum LifecycleExplorationState {
+  LIFECYCLE_EXPLORATION_STATE_UNSPECIFIED = 0;
   // The attempt is enrolling: decision-api draws at rate_bp.
-  PROJECTION_STATE_LIVE = 1;
+  LIFECYCLE_EXPLORATION_STATE_LIVE = 1;
   // Held by `domain.pause` (including a guardrail breach applied by the lifecycle owner): nothing is drawn.
-  PROJECTION_STATE_PAUSED = 2;
+  LIFECYCLE_EXPLORATION_STATE_PAUSED = 2;
   // Enrollment closed, the attempt aborted, or the domain offboarded. Terminal: the experiment id is single-use and
   // never reopens, so this is the only state in which the reveal rule (spec §11.5) can permit a salt reveal.
-  PROJECTION_STATE_CONCLUDED = 3;
+  LIFECYCLE_EXPLORATION_STATE_CONCLUDED = 3;
 }
 
 // What a variant's payload configures (attested-sdk.md, "variant_kind").
@@ -230,9 +220,10 @@ message LifecycleExplorationProjection {
   string lifecycle_attempt_id = 4;
   // The reserved Gate point id: "gate-" + 26 lowercase base32 characters (spec §11.2).
   string point_id = 5;
-  // 0..10000: the explore arm's propensity in basis points; the control arm's is 10000 - rate_bp. 0 = nothing explores.
+  // 0..9999: the explore arm's propensity in basis points (decision-api signs 1..9999; 0 = nothing explores, e.g. a
+  // guardrail pause). The control arm's is 10000 - rate_bp. Arms are the closed pair "explore"/"control" (spec §11.1).
   uint32 rate_bp = 6;
-  ProjectionState state = 7;
+  LifecycleExplorationState state = 7;
   // The decisions-document revision this projection reflects (1..2^53-1). The guardrail bridge carries it so the
   // lifecycle owner's restrictive transition is generation-checked (spec §11.7).
   uint64 decisions_rev = 8;

@@ -475,15 +475,15 @@ field names, the lowercase enum suffixes (`decisions_lifecycle`, `decision_api`,
 | `assigner` | `Assigner` | always `ASSIGNER_DECISION_API` |
 | `lifecycle_attempt_id` | string | `^[A-Za-z0-9._:-]{1,128}$`: the lifecycle (certification) attempt |
 | `point_id` | string | the reserved Gate point id (§11.2) |
-| `rate_bp` | integer | `0..=10000`: the `explore` arm's propensity; `control` is `10000 − rate_bp`; `0` explores nothing |
-| `state` | `ProjectionState` | `live`, `paused` or `concluded`; follows the decisions revision, never set by Branchpoint |
+| `rate_bp` | integer | `0..=9999`: the `explore` arm's propensity; `control` is `10000 − rate_bp`. decision-api signs `1..=9999` (Gate v2 `explore.propensity_bp`: a draw that selects every case is not an exploration draw); `0` explores nothing (a paused or restricted split) |
+| `state` | `LifecycleExplorationState` | `live`, `paused` or `concluded`; follows the decisions revision, never set by Branchpoint |
 | `decisions_rev` | integer | `1..=2^53−1`: the decisions-document revision projected |
 
 - **Owner and assigner are bound.** A producer (the CP) accepts `assigner: decision_api` only with
   `owner: decisions_lifecycle`, and `owner: decisions_lifecycle` only with `assigner: decision_api`; any other pairing,
   an `UNSPECIFIED` enum, or a field outside its rule is refused, never stored. Ordinary pause, stop, extend, promote
   and adopt are refused on it; its only state changes come from domain CR ops (§11.6).
-- **Arms.** The split has exactly two arms, `ExplorationArm` `explore` (the model's option is executed) and `control`
+- **Arms.** The split has exactly two arms, `explore` (the model's option is executed) and `control`
   (the interim rule decides) — the closed set decision-api signs as `explore.arm`. They are implied by `rate_bp`, so
   the projection carries no `arms[]`.
 - **Allocation unit.** Always `decision`: the unit is the decision id of the unit's first record, or the
@@ -568,7 +568,7 @@ A lifecycle exploration salt is revealed only by decision-api, only to the certi
 *Reveal*):
 
 - the experiment's allocation unit is `decision` (always true here, §11.1; never `subject` or `required`);
-- the projection is `concluded` (`PROJECTION_STATE_CONCLUDED`), terminal, and its `experiment_id` is single-use:
+- the projection is `concluded` (`LIFECYCLE_EXPLORATION_STATE_CONCLUDED`), terminal, and its `experiment_id` is single-use:
   it can never be reopened, reused or carried into another attempt;
 - decision-api's close barrier has passed (integration plan §5.1: enrollment close applied across the close generation, the close
   revision applied by the runtime in every cell plus act-by and skew, and every open unit's resolution window).

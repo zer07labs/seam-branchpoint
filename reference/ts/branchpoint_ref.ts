@@ -914,6 +914,7 @@ const GATE_POINT_CASES: [string, string, string, string][] = [
   ["refunds", "live", "dispute.triage", "same domain in another flow: a different id"],
   ["Flow_ID-9", "live", "ns:Domain_v2.x-y", "every character class of the flow and domain grammars"],
   ["F".repeat(128), "e" + "z".repeat(31), "D".repeat(128), "maximum lengths (128, 32, 128)"],
+  ["payments", "eu-west-2", "dispute.triage", "an env with a digit and a hyphen"],
 ];
 const GATE_POINT_NEGATIVES: [string, string, string, string][] = [
   ["", "live", "d", "flow"],
@@ -933,6 +934,9 @@ const GATE_POINT_NEGATIVES: [string, string, string, string][] = [
   ["f", "liv\u00e9", "d", "env"],
   ["", "Live", "", "flow"], // several bad fields: the first in the order flow, env, domain is named
   ["f", "Live", "a/b", "env"],
+  ["f", "live\n", "d", "env"], // a trailing newline: `^...$` must be a full match, never Python's `$`-before-\n
+  ["f\n", "live", "d", "flow"],
+  ["f", "live", "d\n", "domain"],
 ];
 const RESERVED_POINT_CASES: [string, boolean][] = [["gate-x", true], ["gate-", true], ["gatex", false], ["gat-e", false], ["my-gate-x", false]];
 

@@ -127,6 +127,27 @@
       "error": "gate_point_input_invalid",
       "field": "env",
       "flow": "f"
+    },
+    {
+      "domain": "d",
+      "env": "live\n",
+      "error": "gate_point_input_invalid",
+      "field": "env",
+      "flow": "f"
+    },
+    {
+      "domain": "d",
+      "env": "live",
+      "error": "gate_point_input_invalid",
+      "field": "flow",
+      "flow": "f\n"
+    },
+    {
+      "domain": "d\n",
+      "env": "live",
+      "error": "gate_point_input_invalid",
+      "field": "domain",
+      "flow": "f"
     }
   ],
   "prefix": "gate-",
@@ -206,6 +227,15 @@
       "preimage_hex": "7365616d2e676174652e706f696e742e76310a46464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646460a657a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a7a0a4444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444",
       "sha256_hex": "2d9ac00e594ba14bf2e27643bcea372456a3bd3f4df05ab1d939cbd1a310de05",
       "why": "maximum lengths (128, 32, 128)"
+    },
+    {
+      "domain": "dispute.triage",
+      "env": "eu-west-2",
+      "flow": "payments",
+      "point_id": "gate-to2prw66wdxi37abjcvzhe6eoy",
+      "preimage_hex": "7365616d2e676174652e706f696e742e76310a7061796d656e74730a65752d776573742d320a646973707574652e747269616765",
+      "sha256_hex": "9bb4f8dbdeb0ee8dfc0148ab9393c4761212a9b3a777503550a33912be3bd9f7",
+      "why": "an env with a digit and a hyphen"
     }
   ]
 }

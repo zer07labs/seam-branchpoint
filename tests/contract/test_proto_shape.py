@@ -34,9 +34,8 @@ KEY_MATERIAL = re.compile(r"salt|kid|key|commit|seed|secret", re.IGNORECASE)
 ENUMS = {
     "Assigner": {"ASSIGNER_UNSPECIFIED": 0, "ASSIGNER_RUNTIME": 1, "ASSIGNER_SDK": 2, "ASSIGNER_DECISION_API": 3},
     "ExperimentOwner": {"EXPERIMENT_OWNER_UNSPECIFIED": 0, "EXPERIMENT_OWNER_DECISIONS_LIFECYCLE": 1},
-    "ExplorationArm": {"EXPLORATION_ARM_UNSPECIFIED": 0, "EXPLORATION_ARM_EXPLORE": 1, "EXPLORATION_ARM_CONTROL": 2},
-    "ProjectionState": {"PROJECTION_STATE_UNSPECIFIED": 0, "PROJECTION_STATE_LIVE": 1, "PROJECTION_STATE_PAUSED": 2,
-                        "PROJECTION_STATE_CONCLUDED": 3},
+    "LifecycleExplorationState": {"LIFECYCLE_EXPLORATION_STATE_UNSPECIFIED": 0, "LIFECYCLE_EXPLORATION_STATE_LIVE": 1,
+                                  "LIFECYCLE_EXPLORATION_STATE_PAUSED": 2, "LIFECYCLE_EXPLORATION_STATE_CONCLUDED": 3},
 }
 
 PROJECTION = {  # number: (name, type, type_name)
@@ -46,7 +45,7 @@ PROJECTION = {  # number: (name, type, type_name)
     4: ("lifecycle_attempt_id", F.TYPE_STRING, ""),
     5: ("point_id", F.TYPE_STRING, ""),
     6: ("rate_bp", F.TYPE_UINT32, ""),
-    7: ("state", F.TYPE_ENUM, ".branchpoint.v1.ProjectionState"),
+    7: ("state", F.TYPE_ENUM, ".branchpoint.v1.LifecycleExplorationState"),
     8: ("decisions_rev", F.TYPE_UINT64, ""),
 }
 
