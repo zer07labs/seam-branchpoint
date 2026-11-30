@@ -96,3 +96,23 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish --access public --provenance
+  # After publishing, the new release probes itself as published, with every earlier one: no published reader may
+  # assign a lifecycle-owned (`assigner: decision_api`) experiment (tests/compat/README.md; IP §4.4, L1-D). It
+  # requires the version in BOTH registries, so a single-target dispatch fails here until the other half is published;
+  # it is skipped when a publish job fails, so the half that did publish is probed by the re-dispatch.
+  # Reads public registries only; no secret, no write.
+  compat:
+    needs: [guard, pypi, npm]
+    if: ${{ !cancelled() && needs.guard.result == 'success' && needs.pypi.result != 'failure' && needs.npm.result != 'failure' }}
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 15
+    steps:
+      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
+      - uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.18"
+      - name: Every published reader refuses decision_api
+        env:
+          VERSION: ${{ needs.guard.outputs.version }}
+        run: uv run --script tests/compat/old_readers.py --no-head --require "$VERSION" --wait 600

@@ -1,0 +1,24 @@
+{
+  "_comment": "Old-reader refusal cases (IP r10.1 §4.4; spec §3 fail-soft order, §11). One table, read by probe_py.py and probe_ts.mjs. Each entry is a live split over EXPLORE arms with assigner decision_api, decision_point dp.<key>, then `set` (members to overwrite) and `drop` (members to delete) applied. `reason` is what every reader must return; `since` (when present) is the first version that refuses: older readers are recorded as `expected-gap` with `before` as the observed behaviour. `gate`: the case's assigner-sdk twin is receipt-bearing, so the receipt gate is checked. `lookups`: the names evaluated (key, and decision_point).",
+  "arms": [["explore", 500], ["control", 9500]],
+  "sibling": {"key": "checkout", "experiment_id": "01JBPC000000000000000000S1", "decision_point": "dp.checkout"},
+  "control": {"key": "control-sdk", "experiment_id": "01JBPC000000000000000000C1", "set": {"assigner": "sdk"}},
+  "cases": [
+    {"key": "gate-live", "experiment_id": "01JBPC000000000000000000D1", "reason": "config_invalid", "gate": true, "lookups": ["key", "decision_point"]},
+    {"key": "gate-nosalt", "experiment_id": "01JBPC000000000000000000D2", "drop": ["salt_hex", "salt_kid"], "reason": "salt_absent"},
+    {"key": "gate-paused", "experiment_id": "01JBPC000000000000000000D3", "set": {"state": "paused"}, "reason": "paused"},
+    {"key": "gate-num", "experiment_id": "01JBPC000000000000000000D4", "set": {"assigner": 3}, "reason": "config_invalid", "gate": true},
+    {"key": "gate-null", "experiment_id": "01JBPC000000000000000000D5", "set": {"assigner": null}, "reason": "config_invalid", "gate": true},
+    {"key": "owned-sdk", "experiment_id": "01JBPC000000000000000000D6", "set": {"assigner": "sdk", "owner": "decisions_lifecycle"}, "reason": "config_invalid", "since": "0.3.0", "before": "assigns", "lookups": ["key", "decision_point"]},
+    {"key": "owned-null", "experiment_id": "01JBPC000000000000000000D7", "set": {"assigner": "sdk", "owner": null}, "reason": "config_invalid", "since": "0.3.0", "before": "assigns"},
+    {"key": "owned-empty", "experiment_id": "01JBPC000000000000000000D8", "set": {"assigner": "sdk", "owner": ""}, "reason": "config_invalid", "since": "0.3.0", "before": "assigns"},
+    {"key": "owned-paused", "experiment_id": "01JBPC000000000000000000D9", "set": {"assigner": "sdk", "owner": "decisions_lifecycle", "state": "paused"}, "reason": "paused"},
+    {"key": "owned-runtime", "experiment_id": "01JBPC00000000000000000DA0", "set": {"assigner": "runtime", "owner": "decisions_lifecycle"}, "reason": "ASSIGNED_BY_RUNTIME"},
+    {"key": "owned-nosalt", "experiment_id": "01JBPC00000000000000000DA1", "set": {"assigner": "sdk", "owner": "decisions_lifecycle"}, "drop": ["salt_hex", "salt_kid"], "reason": "salt_absent"}
+  ],
+  "documents": [
+    {"name": "projection-shaped (no key, no experiment_id)", "drop": ["key", "experiment_id"], "refusal": "unindexable"},
+    {"name": "decision_point collides with the sibling's key", "set": {"decision_point": "checkout"}, "refusal": "ambiguous_lookup"}
+  ],
+  "units": 300
+}

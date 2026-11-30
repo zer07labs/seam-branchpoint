@@ -17,7 +17,7 @@ The cost rules for this repo's Actions, written during the initial CI-cost pass 
 | `ci` | `merge_group` | `changes` plus `contract gate` and both perf jobs if a contract or SDK path changed | same | about 1 minute for docs only, about 5 otherwise |
 | `ci` | `workflow_dispatch` | 1 | same | about 4 minutes |
 | `ci` | push to `main` | none | n/a | 0 (the PR or the queue already ran that tree) |
-| `release` | `workflow_dispatch` from `main` only | `guard`, then `pypi` and/or `npm` | Blacksmith 2-vCPU for `guard` and `pypi`; `npm` on GitHub-hosted `ubuntu-24.04`, because npm provenance refuses self-hosted runners (unbilled on a public repo) | about 3 minutes, once per release |
+| `release` | `workflow_dispatch` from `main` only | `guard`, then `pypi` and/or `npm`, then `compat` (the old-reader check, `tests/compat/`) | Blacksmith 2-vCPU for `guard`, `pypi` and `compat`; `npm` on GitHub-hosted `ubuntu-24.04`, because npm provenance refuses self-hosted runners (unbilled on a public repo) | about 4 minutes, once per release |
 
 ## Rules applied
 

@@ -81,3 +81,27 @@ PR strategy: one PR (brief: "One unit, one PR"); P1 commit first so the L1-D bar
 - P5 DONE 2026-11-30T07:41:56Z — PASS, Opus verifier (simple, solo: its neighbour P4 was complex), 2 rounds; r1: unsourced additions labelled, idempotency per generation, bp_* row corrected, test limits stated. Files: spec §11.5–§11.8, docs/erasure.md, docs/status.md, README, docs/sdk/overview.md, DECISIONS.md, both erasure tests (each shown to fail on a retained unit). Next: finalization.
 - Finalization 2026-11-30T07:46:40Z — full local gate green from clean (buf lint/format/breaking, proto shape, SUMS, golden_gate 8/8, refs, py 807 incl perf / core 764 / OF 41, ts 266 incl perf, conformance 10000×20, actionlint). Final Opus verify: all deliverables mapped; 3 text gaps fixed (0.2.0 "released" wording, spec §5.1 → integration plan §5.1, README reason list). Spec-only items (projection JSON form, CP refusals, guardrail fact, reveal preconditions) are CP/decision-api behaviour, so they go in the PR body and report. No UNCONFIRMED assumptions → no reconcile. Next: ship.
 - Fable format review 2026-11-30T07:50:33Z — 1 BLOCKING fixed (rate_bp 0..=9999: decision-api signs 1..=9999). Taken pre-freeze from NON-BLOCKING: ExplorationArm removed, ProjectionState → LifecycleExplorationState, point-id golden adds trailing-newline negatives and a digit/hyphen env vector. Rest noted in the PR body.
+
+## L1-R: old readers proven, then the 0.3.0 release (wave decision-lifecycle-2026-12, 2026-11-30)
+Plan: `plans/l1r-old-readers.md`. Branch `dl/l1r-readers`. One PR.
+Repo map:
+- `sdk/python/src/seam_branchpoint/{evaluate,document,chain,_fake,client}.py`, `openfeature/` — the reader; `_fake` ships in the wheel.
+- `sdk/ts/src/{evaluate,document,chain,fake,client}.ts`, `openfeature/` — the reader; `dist/fake.js` ships but is not in `exports`.
+- `sdk/*/tests|test/lifecycle_projection*` + OF tests — in-tree refusal tests (HEAD only; helpers not shipped).
+- `tests/compat/` (new) — the published-reader probes.
+- `.github/workflows/release.yml` — dispatch-only publish to PyPI + npm, guards versions.
+- Published: PyPI 0.0.0 (placeholder), 0.1.0, 0.1.1; npm 0.0.0-stage (placeholder), 0.1.0, 0.1.1.
+PR strategy: one PR (P1+P2); P3 is the release dispatch after merge. Risk: P1 complex, P2 simple, P3 complex.
+- P1 DONE 2026-11-30 — PASS, Opus verifier (complex: registry/process boundary), 1 round; non-blocking items taken
+  (version floor per port, self-test must fail on the control, Python wheels sha256-verified and installed by path,
+  PEP 440-safe versions). Run: 6 readers × 5 layers PASS, 2 placeholders skipped; self-test 30/30 rows fail; a HEAD
+  mutant accepting `decision_api` fails core, client and OpenFeature. Files: tests/compat/*. Next: P2.
+- P2 DONE 2026-11-30 — PASS, Opus verifier, 2 rounds (r1 GAPS: "0.3.0 released" written pre-release; release.yml
+  comment missed the failed-publish skip; undated version lists; r2 all closed). Files: CLAUDE.md, docs/sdk/overview.md,
+  docs/spec/branchpoint-v1.md, docs/ci-cost.md, both READMEs and lifecycle test headers, release.yml, DECISIONS, DEFERRED.
+  Gate note: one real-clock perf test failed under host load ~10 while probes ran; passed alone at load 4.6 (bound not
+  loosened). Next: finalization (full gate from clean), then ship; P3 after merge.
+- Finalization 2026-11-30 — full local gate from clean: green except the real-clock perf test (p99 51.1 µs vs 50 at host
+  load ~8 from other boards' runs; passed alone at load 4.6; no SDK source changed; CI's perf job on its own runner is
+  authoritative; bound not loosened). Final Opus verify of the cumulative diff: PASS (one README flag nit fixed). No
+  UNCONFIRMED assumptions → no reconcile. Next: ship (draft PR → CI → merge queue), then P3 release.
