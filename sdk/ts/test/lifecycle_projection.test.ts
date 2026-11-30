@@ -2,7 +2,7 @@
 // decision-api draws — is never assigned by an SDK. It is never valid in an SDK document; if a producer ever put one
 // there, the reader reads the unknown assigner as `unspecified` and the fail-soft rows apply in order (§3): the caller
 // default, no receipt, no seq, while every other experiment in the same document keeps assigning. The `decision_api`
-// cases need no reader change: they passed against 0.2.0 as released (which knew nothing of `decision_api`), pinning
+// cases need no reader change: they passed against the 0.2.0 reader (never released; it knew nothing of `decision_api`), pinning
 // the old-reader refusal the integration plan relies on (IP r10.1 §4.4). The `owner` cases are the 0.3.0 rule: `owner`
 // is a reserved experiment member (§11.3).
 

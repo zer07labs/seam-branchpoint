@@ -1,7 +1,7 @@
 # L1-bp — `ASSIGNER_DECISION_API`, the lifecycle projection, reserved Gate point ids, reveal rule
 
 Wave unit **L1-bp** of `/waves decision-lifecycle-2026-12`. Brief:
-`/Users/Shared/zer07labs/.waves/decision-lifecycle-2026-12/briefs/l1-seam-branchpoint.md`. Sources read: integration
+`<workspace>/.waves/decision-lifecycle-2026-12/briefs/l1-seam-branchpoint.md`. Sources read: integration
 plan r10.1 (`INTEGRATION-PLAN.md`) §4.4 (lines 1219–1314), §5.1 (1749–1812), §4.6 contract matrix (1625–1643), §8 L1
 seam-branchpoint row (2109); seam `docs/design/subject-erasure.md` §7 (354–378) and §9 "seam-branchpoint and
 seam-learning" item 1 (466). **One PR.** Merge gate (K0 lifted): CI green, then ONE fresh Fable format review of the

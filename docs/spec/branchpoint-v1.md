@@ -535,7 +535,8 @@ MUST NOT emit one there. Readers fail closed regardless:
 - `decision_api` is not an SDK-document `assigner` value. A reader reads it — like a number, `null` or any string it
   does not know — as `unspecified` (R8.10), so the fail-soft rows apply in order: `paused`, `unsupported_bucket_version`,
   `salt_absent` or `config_invalid`. The experiment is never assigned, no receipt is written and no `seq` is
-  consumed, and every other experiment in the document is unaffected. Released readers (0.2.0) already behave so;
+  consumed, and every other experiment in the document is unaffected. The reader before this change (0.2.0, never
+  released) already behaves so;
   each SDK port and OpenFeature provider tests it.
 - `owner` is a **reserved experiment member** in an SDK document. A reader (from 0.3.0) that finds it, with any value
   and even beside `assigner: sdk`, marks the entry malformed (row 7), so the same rows apply in order and it is never
@@ -569,7 +570,7 @@ A lifecycle exploration salt is revealed only by decision-api, only to the certi
 - the experiment's allocation unit is `decision` (always true here, §11.1; never `subject` or `required`);
 - the projection is `concluded` (`PROJECTION_STATE_CONCLUDED`), terminal, and its `experiment_id` is single-use:
   it can never be reopened, reused or carried into another attempt;
-- decision-api's close barrier has passed (§5.1: enrollment close applied across the close generation, the close
+- decision-api's close barrier has passed (integration plan §5.1: enrollment close applied across the close generation, the close
   revision applied by the runtime in every cell plus act-by and skew, and every open unit's resolution window).
 
 decision-api refuses a reveal in any other case. The CP never holds the salt (§11.4), so it has none to show. A reveal
