@@ -451,6 +451,14 @@ The SDK authenticates to the CP with its SDK key (`bk_…` id, Ed25519) as a CP 
   | other | any | fail with the code, else `http_<status>` |
 
   Every non-ok action leaves the cached document and certificate untouched (R8.11); a failure kind is a `stats()` field.
+  **One exception, final:** `credential_inactive` (on either route, `401` or `403`) means the CP authenticated the SDK
+  key and found it not live (revoked, expired, rotated out, tenant disabled). The client then drops its cached document
+  and certificate (evaluations serve row 1 `config_unavailable`, never attested), releases its SDK key, and makes no
+  further CP call for its lifetime, scheduled or manual; receipts already buffered still upload (the upload signer keeps
+  the workload key for them until close, and no new receipt is ever made with it). The
+  `cp_dispositions` vector is unchanged (`fail`, `credential_inactive`): finality is client state, reported as the
+  `stats()` field `sdk_key_revoked`. `unauthorized` and `forbidden` are not final (`unauthorized` is also a CP restart
+  or clock skew).
 
 ## 11. Lifecycle-owned exploration (decision-api assigner)
 

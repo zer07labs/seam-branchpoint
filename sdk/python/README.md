@@ -197,6 +197,7 @@ pause (`no_certificate`) until a valid one is installed; assignments keep being 
   `cert_not_newer` (older than the current certificate, or one of the last 32 installed: a re-served certificate would
   fork its chain), `cert_malformed`, or a CP code / transport kind.
 - Worker: `worker_alive`, `worker_errors`.
+- Revocation: `sdk_key_revoked` (the CP answered `credential_inactive`; see Revocation below).
 
 Warnings go to the `seam_branchpoint` logger, at most once a minute per kind, and name routes and failure kinds only.
 
@@ -211,6 +212,19 @@ state and delivered one dispatch at a time, so listeners see them in state order
 state; nothing is delivered after `close()` returns. A listener that
 raises is logged (`listener_error`) and ignored. `has_document()` says
 whether a verified document is cached; `check_state()` runs the staleness check now (the worker calls it each tick).
+
+### Revocation
+
+When the control plane answers either route with `credential_inactive` (the SDK key is revoked, expired, rotated
+out, or its tenant is disabled), the client treats it as final (spec R10.7): it drops the cached document and the
+certificate, releases its SDK key, and makes no further control-plane call, on its timers or on a
+manual refresh or renewal (both return `credential_inactive`). Every evaluation then returns the caller default with
+reason `config_unavailable` and no receipt. Receipts written before the revocation still upload: the upload signer keeps the workload key for them until
+close, and nothing new is attested with it. `stats()` reports
+`sdk_key_revoked: true`. A new client with a live key is the only way back. `unauthorized` and `forbidden` are not
+revocation: the client keeps its cache and retries on the poll schedule.
+
+Closing a client also releases its SDK key: a closed client holds no key material.
 
 ## OpenFeature
 

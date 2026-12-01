@@ -41,3 +41,7 @@ CI runs the same gate as one job on the smallest runner; cost rules and the befo
 - SDK `evaluate()` never does I/O, and a test asserts it; keep every network call on the worker path.
 - The two SDKs share `stats()` keys, reason names and `flag_metadata` keys exactly: change both, and both READMEs.
 - Perf tests are real-clock (p99 < 50 µs, 20k/s attested). The bound is not loosened for a slow host.
+
+## Rollback floor
+
+- M1 (revoked SDK key is final; close drops the key): none. SDK-only, no wire or contract change; any older published SDK can be reinstalled.
