@@ -183,7 +183,8 @@ Names match the Python SDK.
 - **Client state:**
   - document: `document_version`, `document_age_ms`, `document_stale`, `document_fetch_failure`, `document_refusal`;
   - certificate: `certificate_expires_in_ms`, `certificate_digest`, `certificate_failure`;
-  - `worker_alive` (true while the client is started and not closed: its timers are armed).
+  - `worker_alive` (true while the client is started and not closed: its timers are armed);
+  - `sdk_key_revoked` (the CP answered `credential_inactive`; see Revocation below).
 - **Unbuildable batches:** `receipts_dropped_error` and `outcomes_dropped_error` (see Upload above; Python has them
   too).
 
@@ -195,6 +196,19 @@ Each worker thread or `cluster` worker constructs its own client: there is no st
 gets its own workload key, certificate and chain scopes. For tests, `src/fake.ts` (not exported from the package
 index) provides `FakeCP`, `FakeCollector` and `FakeTransport`, which serve signed documents and certificates and check
 uploads against the stateful half of §6.
+
+### Revocation
+
+When the control plane answers either route with `credential_inactive` (the SDK key is revoked, expired, rotated
+out, or its tenant is disabled), the client treats it as final (spec R10.7): it drops the cached document and the
+certificate, releases its SDK key, and makes no further control-plane call, on its timers or on a
+manual refresh or renewal (both return `credential_inactive`). Every evaluation then returns the caller default with
+reason `config_unavailable` and no receipt. Receipts written before the revocation still upload: the upload signer keeps the workload key for them until
+close, and nothing new is attested with it. `stats()` reports
+`sdk_key_revoked: true`. A new client with a live key is the only way back. `unauthorized` and `forbidden` are not
+revocation: the client keeps its cache and retries on the poll schedule.
+
+Closing a client also releases its SDK key: a closed client holds no key material.
 
 ## OpenFeature provider (`@zer07labs/seam-branchpoint/openfeature`)
 

@@ -646,13 +646,14 @@ describe("P6 gaps: R10.7 fail vs backoff on the CP routes", () => {
   const count = (h: ReturnType<typeof harness>, route: string): number =>
     h.transport.calls.filter((c) => c.route === route).length;
 
-  test("certificates: 403 credential_inactive waits for the poll schedule; 503 backs off and retries", async () => {
+  test("certificates: 403 forbidden waits for the poll schedule; 503 backs off and retries", async () => {
     const fail = harness({ client: opts });
-    fail.cp.script("certificates", ...Array.from({ length: 10 }, () => ({ status: 403, body: { error: "credential_inactive" } })));
+    fail.cp.script("certificates", ...Array.from({ length: 10 }, () => ({ status: 403, body: { error: "forbidden" } })));
     await fail.client.start();
     await sleep(80);
     assert.equal(count(fail, "certificates"), 1);
-    assert.equal(fail.client.stats().certificate_failure, "credential_inactive");
+    assert.equal(fail.client.stats().certificate_failure, "forbidden");
+    assert.equal(fail.client.stats().sdk_key_revoked, false);
     await fail.client.close();
 
     const back = harness({ client: opts });
@@ -665,8 +666,8 @@ describe("P6 gaps: R10.7 fail vs backoff on the CP routes", () => {
 
   test("document: 403 waits for the poll schedule; 503 backs off and retries", async () => {
     const fail = harness({ client: opts });
-    fail.cp.script("document", ...Array.from({ length: 10 }, () => ({ status: 403, body: { error: "credential_inactive" } })));
-    assert.equal(await fail.client.refresh(), "credential_inactive");
+    fail.cp.script("document", ...Array.from({ length: 10 }, () => ({ status: 403, body: { error: "forbidden" } })));
+    assert.equal(await fail.client.refresh(), "forbidden");
     await fail.client.start();
     await sleep(80);
     assert.equal(count(fail, "document"), 2, "the manual refresh and the first poll only");
@@ -679,6 +680,86 @@ describe("P6 gaps: R10.7 fail vs backoff on the CP routes", () => {
     assert.ok(count(back, "document") >= 3);
     assert.equal(back.client.stats().document_stale, true);
     await back.client.close();
+  });
+});
+
+describe("M1: a revoked SDK key (R10.7 credential_inactive) is final", () => {
+  const opts = { backoffBaseMs: 1, backoffCapMs: 4, pollIntervalMs: 5, flushAt: 1_000_000 };
+  const cpCalls = (h: ReturnType<typeof harness>): number =>
+    h.transport.calls.filter((c) => c.route === "document" || c.route === "certificates").length;
+  const revoked = { status: 401, body: { error: "credential_inactive" } };
+
+  for (const route of ["document", "certificates"] as const) {
+    test(`revoked on the ${route} route: no attestation, no cache, no further CP call`, async () => {
+      const h = harness({ client: opts });
+      await h.client.start();
+      const before = h.client.evaluate("checkout", "user-1", "dflt");
+      assert.equal(before.reason, ASSIGNED, "attested while the key is live");
+      h.cp.script(route, revoked);
+      assert.equal(await (route === "document" ? h.client.refresh() : h.client.renewCertificate()), "credential_inactive");
+      const n = cpCalls(h);
+      // The cached document and the still-valid certificate are gone: every evaluation is the unattested default.
+      const after = h.client.evaluate("checkout", "user-1", "dflt");
+      assert.deepEqual([after.reason, after.value, after.receiptId, after.evidenceGrade], [CONFIG_UNAVAILABLE, "dflt", null, null]);
+      assert.equal(h.client.ready, false);
+      assert.equal(h.client.attested, false);
+      assert.equal(h.client.certDigest, null);
+      // No retry: neither the timers (5 ms poll, 1 ms backoff) nor a manual call reaches the CP again.
+      await sleep(60);
+      assert.equal(await h.client.refresh(), "credential_inactive");
+      assert.equal(await h.client.renewCertificate(), "credential_inactive");
+      assert.equal(cpCalls(h), n, "no CP call after revocation");
+      const st = h.client.stats();
+      assert.equal(st.sdk_key_revoked, true);
+      assert.equal(st.document_version, null);
+      assert.equal(st.certificate_digest, null);
+      assert.ok(h.logs.some((l) => l.includes("revoked")));
+      await h.client.close();
+    });
+  }
+
+  test("an in-flight poll answered after revocation installs nothing", async () => {
+    let slowDoc = false;
+    const h = harness({ client: { ...opts, pollIntervalMs: 60_000 }, wrap: (t) => ({
+      getDocument: async (tok: string, inm: string | null) => {
+        if (slowDoc) await sleep(30);
+        return t.getDocument(tok, inm);
+      },
+      postCertificate: t.postCertificate.bind(t), postBatch: t.postBatch.bind(t) }) });
+    await h.client.start();
+    slowDoc = true;
+    h.cp.script("certificates", revoked);
+    const poll = h.client.refresh(); // in flight; the document answer arrives after the revocation
+    assert.equal(await h.client.renewCertificate(), "credential_inactive");
+    assert.equal(await poll, "credential_inactive");
+    assert.equal(h.client.ready, false);
+    assert.equal(h.client.evaluate("checkout", "user-1", "dflt").reason, CONFIG_UNAVAILABLE);
+    await h.client.close();
+  });
+
+  test("401 unauthorized and 403 forbidden are not revocation: the cache keeps serving", async () => {
+    for (const ans of [{ status: 401, body: { error: "unauthorized" } }, { status: 403, body: { error: "forbidden" } }]) {
+      const h = harness({ client: { ...opts, pollIntervalMs: 60_000 } });
+      await h.client.start();
+      h.cp.script("document", ans);
+      assert.equal(await h.client.refresh(), ans.body.error);
+      assert.equal(h.client.evaluate("checkout", "user-1", "dflt").reason, ASSIGNED);
+      assert.equal(h.client.stats().sdk_key_revoked, false);
+      assert.equal(await h.client.refresh(), "not_modified", "still polls");
+      await h.client.close();
+    }
+  });
+
+  test("receipts attested before revocation still upload", async () => {
+    const h = harness({ client: { ...opts, pollIntervalMs: 60_000 } });
+    await h.client.start();
+    const a = h.client.evaluate("checkout", "user-1", "dflt");
+    assert.equal(a.reason, ASSIGNED);
+    h.cp.script("document", revoked);
+    await h.client.refresh();
+    assert.equal(await h.client.flush(), "sent");
+    assert.equal(h.collector.storedReceipts, 1);
+    await h.client.close();
   });
 });
 
@@ -794,7 +875,7 @@ const CANONICAL_KEYS = [
   "outcomes_unknown_receipt_dropped", "document_fetches", "documents_accepted", "document_not_modified",
   "document_failures", "certificate_requests", "certificates_installed", "certificate_failures", "worker_errors",
   "document_version", "document_age_ms", "document_stale", "document_fetch_failure", "document_refusal",
-  "certificate_expires_in_ms", "certificate_digest", "certificate_failure", "worker_alive",
+  "certificate_expires_in_ms", "certificate_digest", "certificate_failure", "worker_alive", "sdk_key_revoked",
   "receipts_dropped_error", "outcomes_dropped_error", // a batch whose build threw becomes declared gaps (both SDKs)
 ];
 

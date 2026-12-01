@@ -142,6 +142,8 @@ export interface ClientStats extends UploaderStats {
   certificate_expires_in_ms: number | null;
   certificate_digest: string | null;
   certificate_failure: string | null;
+  /** The CP answered `credential_inactive`: the SDK key is revoked, final for this client (R10.7). */
+  sdk_key_revoked: boolean;
 }
 
 interface Snapshot {
@@ -159,6 +161,9 @@ interface CurrentCert {
 
 type CpResult = { ok: TransportResponse } | { fail: string; backoff: boolean };
 
+/** R10.7: the CP's code for an authenticated SDK key that is no longer live. Final for the client. */
+const REVOKED = "credential_inactive";
+
 const nullProto = <T>(): Record<string, T> => Object.create(null) as Record<string, T>;
 const posInt = (n: string, v: number): number => {
   if (!Number.isSafeInteger(v) || v <= 0) throw new RangeError(`${n}: must be a positive integer`);
@@ -168,7 +173,9 @@ const posInt = (n: string, v: number): number => {
 export class BranchpointClient {
   readonly #tenant: string;
   readonly #env: string;
-  readonly #sdkKey: SdkKey;
+  /** Dropped on close and on revocation: a closed or revoked client holds no SDK key. */
+  #sdkKey: SdkKey | null;
+  readonly #sdkKeyId: string;
   readonly #aud: string;
   readonly #docKeys;
   readonly #issuerKeys;
@@ -196,6 +203,8 @@ export class BranchpointClient {
   #started: Promise<void> | null = null;
   #closing: Promise<void> | null = null;
   #closed = false;
+  /** R10.7 `credential_inactive`: final. No CP call, no cached document, no certificate from here on. */
+  #revoked = false;
   #polling: Promise<string> | null = null;
   #renewing: Promise<string> | null = null;
   #pollTimer: ReturnType<typeof setTimeout> | null = null;
@@ -226,6 +235,7 @@ export class BranchpointClient {
     this.#random = o.random ?? Math.random;
     this.#logger = o.logger ?? { warn: (m) => console.warn(m) };
     this.#sdkKey = new SdkKey(o.sdkKeyId, o.sdkKeySeed, { now: this.#now });
+    this.#sdkKeyId = this.#sdkKey.kid;
     this.#aud = o.audience ?? DEFAULT_AUDIENCE;
     this.#docKeys = pinKeys(o.documentKeys);
     this.#issuerKeys = pinKeys(o.certIssuerKeys);
@@ -416,6 +426,7 @@ export class BranchpointClient {
       else this.#up.abandon();
       this.#cert = null;
       this.#key = null;
+      this.#sdkKey = null;
       await this.#t.close?.();
     })().catch(() => {
       this.#bgErrors++;
@@ -459,6 +470,7 @@ export class BranchpointClient {
   #runPoll(reschedule = true): Promise<string> {
     if (this.#polling !== null) return this.#polling;
     if (this.#closed) return Promise.resolve("closed");
+    if (this.#revoked) return Promise.resolve(REVOKED);
     const p = this.#poll().catch((): string => {
       this.#bgErrors++;
       this.#docAttempt++;
@@ -468,7 +480,7 @@ export class BranchpointClient {
       if (this.#started === null) return res; // manual refresh() before start(): no timers
       if (reschedule || this.#pollTimer === null) this.#schedulePoll();
       // The certificate may have fallen out of its window (clock jump): renew now unless already backing off.
-      if (!this.#closed && !this.attested && this.#renewing === null && this.#certAttempt === 0) void this.#runRenew();
+      if (!this.#closed && !this.#revoked && !this.attested && this.#renewing === null && this.#certAttempt === 0) void this.#runRenew();
       return res;
     }).catch((): string => {
       this.#bgErrors++;
@@ -493,6 +505,7 @@ export class BranchpointClient {
     this.#n.document_fetches++;
     const r = await this.#cp((t) => this.#t.getDocument(t, snap?.doc.configDigest ?? null));
     if (this.#closed) return "closed";
+    if (this.#revoked) return REVOKED; // revoked while in flight: nothing it fetched is installed
     if ("fail" in r) return this.#docFail(r.fail, r.backoff);
     const res = r.ok;
     if (res.status === 304) {
@@ -536,6 +549,7 @@ export class BranchpointClient {
   #runRenew(reschedule = true): Promise<string> {
     if (this.#renewing !== null) return this.#renewing;
     if (this.#closed) return Promise.resolve("closed");
+    if (this.#revoked) return Promise.resolve(REVOKED);
     if (this.#certTimer !== null) {
       clearTimeout(this.#certTimer);
       this.#certTimer = null;
@@ -581,6 +595,7 @@ export class BranchpointClient {
     this.#n.certificate_requests++;
     const r = await this.#cp((t) => this.#t.postCertificate(t, body));
     if (this.#closed) return "closed"; // close() began: no certificate is installed after it
+    if (this.#revoked) return REVOKED; // revoked while in flight: never installed
     if ("fail" in r) return this.#certFail(r.fail, r.backoff);
     if (r.ok.status !== 200) return this.#certFail("cert_malformed");
     let env: unknown;
@@ -592,7 +607,7 @@ export class BranchpointClient {
     }
     let cert;
     try { // verified before use; a certificate that fails is discarded, never signed under
-      cert = checkIssuedCert(env, this.#issuerKeys, { publicKey: key.publicKey, sdkKeyId: this.#sdkKey.kid,
+      cert = checkIssuedCert(env, this.#issuerKeys, { publicKey: key.publicKey, sdkKeyId: this.#sdkKeyId,
         tenant: this.#tenant }, this.#now());
     } catch (e) {
       return this.#certFail(e instanceof Refusal ? e.reason : "cert_malformed");
@@ -630,9 +645,11 @@ export class BranchpointClient {
   async #cp(call: (token: string) => Promise<TransportResponse>): Promise<CpResult> {
     let retried = false;
     for (;;) {
+      const sk = this.#sdkKey;
+      if (sk === null) return { fail: this.#revoked ? REVOKED : "closed", backoff: false };
       let token: string;
       try {
-        token = this.#sdkKey.token(this.#aud);
+        token = sk.token(this.#aud);
       } catch {
         return { fail: "token_unavailable", backoff: true }; // e.g. a non-finite wall clock
       }
@@ -659,8 +676,27 @@ export class BranchpointClient {
         retried = true;
         continue;
       }
+      if (d.reason === REVOKED) this.#revoke();
       return { fail: d.reason, backoff: d.action === "backoff" };
     }
+  }
+
+  /**
+   * R10.7: the CP says the SDK key is not live (revoked, expired, rotated out, tenant disabled). Final for this client:
+   * the cached document and certificate are dropped (evaluate serves row 1 `config_unavailable`, never attested), the
+   * SDK key is released, and no poll or renewal runs again. Receipts already buffered were attested while the key was
+   * live; they still upload (the upload signer keeps the workload key for them until close).
+   */
+  #revoke(): void {
+    if (this.#revoked) return;
+    this.#revoked = true;
+    this.#snap = null;
+    this.#cert = null;
+    this.#key = null;
+    this.#sdkKey = null;
+    for (const t of [this.#pollTimer, this.#certTimer]) if (t !== null) clearTimeout(t);
+    this.#pollTimer = this.#certTimer = null;
+    this.#warnOnce("revoked", "seam-branchpoint: the SDK key is revoked (credential_inactive); serving defaults, no further control-plane calls");
   }
 
   #flushSoon(): void {
@@ -680,7 +716,7 @@ export class BranchpointClient {
   }
 
   #arm(which: "poll" | "cert" | "flush", delayMs: number): void {
-    if (this.#closed) return;
+    if (this.#closed || (this.#revoked && which !== "flush")) return;
     const d = Math.max(0, Math.min(Number.isFinite(delayMs) ? delayMs : MAX_TIMER_MS, MAX_TIMER_MS));
     const run = (): void => {
       try {
@@ -756,6 +792,7 @@ export class BranchpointClient {
       certificate_expires_in_ms: c === null || !Number.isFinite(this.#now()) ? null : c.notAfterMs - Math.floor(this.#now()),
       certificate_digest: c?.digestHex ?? null,
       certificate_failure: this.#certFailure,
+      sdk_key_revoked: this.#revoked,
     };
   }
 

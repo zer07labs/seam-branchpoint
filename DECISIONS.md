@@ -326,3 +326,22 @@ Plan `plans/l1r-old-readers.md`; integration plan r10.1 §4.4, §8 L1-R. Not a o
   without an authenticated fetch: a 0.3.0 reader fails soft on any bad document, and `/v1` is still served for 0.1.x.
 - **Owner rows on 0.1.x are pinned expected gaps** (they assign `owner` + `assigner: sdk`): not a barrier gap, since the
   CP's projection always carries `assigner: decision_api`.
+
+## M1: a revoked SDK key is final; a closed client holds no key (security-hardening W0, 2026-12-01)
+Plan `plans/m1-revoked-key-final.md`; owner decisions 2026-11-30 (audit "M+ branchpoint"). Reversible SDK behaviour,
+not a contract change: the `cp_dispositions` golden and the reason table are unchanged.
+- **Trigger is `credential_inactive` only.** The CP returns it after authenticating the key, when the key is not live
+  (`machine-auth.ts` check 4). `unauthorized` also covers a CP restart (`iat < bootedAt`) and clock skew, and
+  `forbidden` a role or env mismatch; making those final would strand a fleet on a CP deploy, so they keep R10.7's
+  poll-schedule retry.
+- **Effect:** drop the cached document and the certificate, release the SDK key, stop the poll and renewal; evaluate
+  serves row 1 `config_unavailable` (no new reason). New `stats()` key `sdk_key_revoked` in both SDKs.
+- **Buffered receipts still upload.** They were attested while the key was live; the collector authenticates batches
+  by certificate, not by SDK key. Dropping them would turn real evidence into declared gaps. So the upload signer
+  keeps the workload key until close; it signs only receipts made before revocation.
+- **Close releases the SDK key** in both SDKs; before this change both kept it after close. A closed or revoked Python
+  client makes no workload key in a forked child either.
+- **Python lock order:** revocation is detected under a route lock (`_refresh_lock` / `_renew_lock`), so the STALE event
+  it causes is emitted only after that lock is released (`_tell_revoked`); emitting under it deadlocks against a STALE
+  listener that calls a route. The 304 path re-checks revocation after re-installing, like the 200 path.
+- Rollback floor: none (SDK-only; older published SDKs keep the old behaviour until upgraded).

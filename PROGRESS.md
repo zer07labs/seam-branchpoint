@@ -105,3 +105,13 @@ PR strategy: one PR (P1+P2); P3 is the release dispatch after merge. Risk: P1 co
   load ~8 from other boards' runs; passed alone at load 4.6; no SDK source changed; CI's perf job on its own runner is
   authoritative; bound not loosened). Final Opus verify of the cumulative diff: PASS (one README flag nit fixed). No
   UNCONFIRMED assumptions → no reconcile. Next: ship (draft PR → CI → merge queue), then P3 release.
+
+## M1: revoked SDK key is final (security-hardening W0, 2026-12-01)
+- Plan `plans/m1-revoked-key-final.md`, one phase. TS + Python: `credential_inactive` drops cache, certificate and
+  the SDK key and stops every CP call; close drops the SDK key. Tests: `sdk/ts/test/client.test.ts` (M1 block),
+  `sdk/python/tests/test_revocation.py`.
+- Verify round 1 (Opus): FAIL, Python only: a 304 could re-install the document after a concurrent revocation, and a
+  STALE emit under the route lock could deadlock against a listener calling a route; docs overstated key release.
+  All three fixed, with a regression test per defect (each negative-controlled).
+- Local gate: all green except the Python real-clock perf tests, which fail at host load 40-65 on 14 CPUs (parallel wave
+  units). The evaluate hot path is unchanged; the bound is not loosened; CI's perf run on its own runner decides.

@@ -136,6 +136,9 @@ def cp_disposition(status: int, error: str | None, retried: bool) -> tuple[str, 
     return "fail", error or f"http_{status}"
 
 
+REVOKED = "credential_inactive"  # R10.7: the CP's code for an authenticated SDK key that is no longer live; final
+
+
 def _error_code(resp: Response) -> str | None:
     """The CP's `{"error": <code>}`, when it is a plain code (anything else is ignored, never logged)."""
     try:
@@ -184,7 +187,10 @@ class BranchpointClient:
                         ("max_document_bytes", max_document_bytes)):
             if type(v) is not int or v < 1:
                 raise ConfigError(f"{name}: a positive integer")
-        self._tenant, self._env, self._sdk_key, self._audience = tenant, env, sdk_key, audience
+        self._tenant, self._env, self._audience = tenant, env, audience
+        self._sdk_key: SdkKey | None = sdk_key  # released on close and on revocation: such a client holds no key
+        self._sdk_key_id = sdk_key.sdk_key_id
+        self._revoked = False  # R10.7 `credential_inactive`: final, no CP call, no cache, no certificate from here on
         self._doc_pins = _pins("document_keys", document_keys)
         self._issuer_pins = _pins("cert_issuer_keys", cert_issuer_keys)
         self._transport = transport
@@ -231,7 +237,8 @@ class BranchpointClient:
     def _process_init(self) -> None:
         """Per-process state: the workload key, chain scopes, counters and schedules (rebuilt in a forked child)."""
         self._pid = os.getpid()
-        self._key: Ed25519PrivateKey | None = self._key_factory()
+        # a closed or revoked client never makes a key again, even in a forked child
+        self._key: Ed25519PrivateKey | None = None if self._closed or self._revoked else self._key_factory()
         self._chain = ChainState(UlidGenerator(self._wall, self._rand_bytes))
         self._slot: CertSlot | None = None
         self._installed: deque[bytes] = deque(maxlen=CERT_HISTORY)  # digests installed in this process, newest last
@@ -284,6 +291,7 @@ class BranchpointClient:
         self._slot = None
         self._uploader.close(deadline)
         self._key = None
+        self._sdk_key = None
         try:
             self._transport.close()
         except Exception:  # noqa: BLE001 - a transport's close never takes the caller down
@@ -409,7 +417,10 @@ class BranchpointClient:
         """One CP request with a fresh token (R10.3), retried once on `token_replayed` (R10.7)."""
         retried = False
         while True:
-            token = self._sdk_key.mint(self._audience, self._wall() // 1000)
+            sk = self._sdk_key
+            if sk is None:
+                return None, REVOKED if self._revoked else "closed"
+            token = sk.mint(self._audience, self._wall() // 1000)
             try:
                 resp = send(token)
             except TransportError as e:
@@ -421,7 +432,40 @@ class BranchpointClient:
             if action == "retry_fresh_token":
                 retried = True
                 continue
+            if reason == REVOKED:
+                self._revoke()
             return None, reason
+
+    def _revoke(self) -> None:
+        """R10.7: the CP says the SDK key is not live (revoked, expired, rotated out, tenant disabled). Final for this
+        client: the cached document and certificate are dropped (evaluate serves row 1 `config_unavailable`, never
+        attested), the SDK key is released, and no poll or renewal runs again. Receipts already buffered were attested
+        while the key was live; they still upload (the upload signer keeps the workload key for them until close).
+        Never emits: the caller holds a route lock, so `_tell_revoked` runs after it is released."""
+        with self._restart_lock:
+            if self._revoked:
+                return
+            self._revoked = True
+        self._snap = None
+        self._slot = None
+        self._key = None
+        self._sdk_key = None
+        self._warn("revoked", "sdk key: revoked (credential_inactive); serving defaults, no further control-plane calls")
+
+    def _tell_revoked(self) -> None:
+        """Listeners hear STALE once when a revocation dropped a ready cache. Called by `refresh_document` and
+        `renew_certificate` after their route lock is released, never from `_revoke` (which runs under it): a STALE
+        listener calling either route would otherwise deadlock against `_emit_lock` (lock order)."""
+        if not self._revoked:
+            return
+        with self._emit_lock:
+            if self._closed:
+                return
+            with self._state_lock:
+                tell = self._state_ready and not self._state_stale
+                self._state_stale = True
+            if tell:
+                self._emit([EVENT_STALE])
 
     def refresh_document(self) -> str:
         """Fetch the document once now. Returns `accepted`, `unchanged`, `not_modified`, `closed` or the failure
@@ -429,9 +473,14 @@ class BranchpointClient:
         Refreshes are serialised, so overlapping calls can never let an older document replace a newer one."""
         if self._closed:
             return "closed"
+        if self._revoked:
+            return REVOKED
         with self._refresh_lock:
             prev = self._snap
             r = self._refresh_document()
+        if self._revoked:
+            self._tell_revoked()
+            return REVOKED
         if r in ("accepted", "unchanged", "not_modified"):
             self._sync_state(changed=prev is not None and r == "accepted")
         return r
@@ -472,11 +521,16 @@ class BranchpointClient:
         mark = snap[0].mark if snap is not None else None
         inm = mark.config_digest if mark is not None else None
         resp, failure = self._cp_call("document", lambda tok: self._transport.get_document(tok, inm))
+        if self._revoked:  # by this answer or a concurrent one: nothing fetched is installed
+            resp, failure = None, REVOKED
         if resp is not None and resp.status == 304:
             if snap is None:
                 failure = "protocol"
             else:
                 self._snap = (snap[0], self._mono())  # a TLS-authenticated 304 confirms the cached digest (R8.12)
+                if self._revoked:  # revoked between the check above and the re-install
+                    self._snap = None
+                    return REVOKED
                 self._doc_ok()
                 with self._count_lock:
                     self._n["document_not_modified"] += 1
@@ -490,6 +544,9 @@ class BranchpointClient:
                 failure = "unverified"
             else:
                 self._snap = (v.document, self._mono())
+                if self._revoked:  # revoked between the check above and the install
+                    self._snap = None
+                    return REVOKED
                 self._doc_refusal = None
                 self._doc_ok()
                 with self._count_lock:
@@ -510,8 +567,14 @@ class BranchpointClient:
         (a CP/transport kind, or a `CertRefused` reason; the certificate is discarded, never signed under)."""
         if self._closed:
             return "closed"
+        if self._revoked:
+            return REVOKED
         with self._renew_lock:
-            return self._renew_certificate()
+            r = self._renew_certificate()
+        if self._revoked:
+            self._tell_revoked()
+            return REVOKED
+        return r
 
     def _renew_certificate(self) -> str:
         key = self._key
@@ -522,6 +585,8 @@ class BranchpointClient:
         with self._count_lock:
             self._n["certificate_requests"] += 1
         resp, failure = self._cp_call("certificates", lambda tok: self._transport.post_certificate(tok, body))
+        if self._revoked:  # by this answer or a concurrent one: never installed
+            resp, failure = None, REVOKED
         cert: Cert | None = None
         obj: Any = None
         if resp is not None and failure is None:
@@ -532,7 +597,7 @@ class BranchpointClient:
                 cert = verify_cert_json(obj, self._issuer_pins)
                 if cert.pk != pk:
                     raise CertRefused("cert_pk_mismatch")
-                if cert.sdk_key_id != self._sdk_key.sdk_key_id or cert.tenant != self._tenant:
+                if cert.sdk_key_id != self._sdk_key_id or cert.tenant != self._tenant:
                     raise CertRefused("cert_subject_mismatch")
                 if not cert.covers(self._wall()):
                     raise CertRefused("cert_not_current")
@@ -561,6 +626,9 @@ class BranchpointClient:
         if self._closed:  # close() began after install: it never sees this slot, so drop it here
             self._slot = None
             return "closed"
+        if self._revoked:  # revoked during install: never attests
+            self._slot = None
+            return REVOKED
         self._cert_failure = None
         self._ready_cert.set()
         with self._count_lock:
@@ -581,6 +649,9 @@ class BranchpointClient:
     def _tick(self) -> None:
         if self._closed:
             return  # a poll or renewal never starts once close() has begun
+        if self._revoked:  # no poll or renewal ever again; buffered receipts still upload
+            self._uploader.pump(self._mono())
+            return
         now = self._mono()
         if now >= self._next_doc:
             r = self.refresh_document()
@@ -629,7 +700,8 @@ class BranchpointClient:
                 stop.wait(1.0)
             if stop.is_set():
                 break
-            nxt = min(self._next_doc, self._next_cert, self._uploader.next_due_ms())
+            nxt = self._uploader.next_due_ms() if self._revoked else min(self._next_doc, self._next_cert,
+                                                                          self._uploader.next_due_ms())
             wait_ms = max(0, min(nxt - self._mono(), 250))
             if self._uploader.due(self._mono()):
                 wait_ms = 0
@@ -701,4 +773,5 @@ class BranchpointClient:
         out["certificate_digest"] = slot.digest_hex if slot else None
         out["certificate_failure"] = self._cert_failure
         out["worker_alive"] = self._thread is not None and self._thread.is_alive()
+        out["sdk_key_revoked"] = self._revoked
         return out
