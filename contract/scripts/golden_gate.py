@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Cross-repo golden byte-identity gate — the VENDORED half (per-repo, zero network, zero auth).
 
-Several "golden" fixtures MUST stay byte-identical across the seam repos (arm keys, the seam-event wire
+Several "golden" fixtures MUST stay byte-identical across the holder repos (arm keys, the event wire
 projection, the raw-history schema, registry snapshots, …). Each repo vendors this script plus ITS SLICE of
 the canonical manifest: only the groups that repo holds a copy of, each group whole. The canonical manifest,
-the slice generator and the cross-repo check live only in the seam hub (`contract/golden-manifest.json`,
+the slice generator and the cross-repo check live only in the golden hub (`contract/golden-manifest.json`,
 `contract/slices/<repo>.json`, `scripts/golden_hub.py`), so a hub-only change never forces a re-vendor and a
 group change touches only the repos that hold that group.
 
@@ -140,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_local = sub.add_parser("local", help="verify one repo's copies against the pins (zero auth)")
-    p_local.add_argument("--repo", required=True, help="the repo key in the manifest, e.g. seam-learning")
+    p_local.add_argument("--repo", required=True, help="the repo key in the manifest, e.g. decision-cert")
     p_local.add_argument("--root", default=".", help="the repo checkout root (default: .)")
     p_local.add_argument(
         "--manifest", default=None, help="manifest path (default: <root>/fixtures/golden-manifest.json)"
