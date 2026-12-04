@@ -939,6 +939,20 @@ class StandingAllocation(unittest.TestCase):
             with self.assertRaises(bp.AllocationInvalid, msg=n["name"]):
                 bp.parse_attestation(n["canonical"].encode())
 
+    def test_unit_without_a_utf8_encoding_is_refused(self) -> None:
+        inp = {**{k: v for k, v in self.g["configs"]["mixed"].items() if k != "why"}, "unit": "a\ud800b"}
+        with self.assertRaises(bp.AllocationInvalid) as cm:
+            bp.standing_allocate(inp)
+        self.assertEqual(cm.exception.field, "unit")
+
+    def test_deeply_nested_attestation_is_refused(self) -> None:
+        with self.assertRaises(bp.AllocationInvalid):
+            bp.parse_attestation(b"[" * 100000)
+
+    def test_edge_buckets_0_and_9999_are_covered(self) -> None:
+        seen = {c["buckets"]["challenger"] for c in self.g["cases"] if c["buckets"]["challenger"] is not None}
+        self.assertTrue({0, 9999} <= seen)
+
     def test_salts_never_enter_the_attestation(self) -> None:
         salts = {s["salt_hex"] for cfg in self.g["configs"].values()
                  for s in (cfg["challenger"], cfg["holdout"], cfg["thinning"]) if s}

@@ -162,13 +162,22 @@ def _is_int(v: object) -> bool:
     return isinstance(v, int) and not isinstance(v, bool)
 
 
+def _utf8_encodable(s: str) -> bool:
+    """A string with a UTF-8 encoding: no lone surrogate (TS would hash U+FFFD for one; Rust cannot hold one)."""
+    try:
+        s.encode("utf-8")
+        return True
+    except UnicodeEncodeError:
+        return False
+
+
 def standing_check(inp: dict) -> None:
     """Spec §12 input rules, in order: config_digest, unit, then each slot in precedence order (its experiment_id,
     distinct from every earlier slot's; its rate member; its salt). Raises AllocationInvalid naming the first bad field."""
     if not _full(DIGEST_RE, inp.get("config_digest")):
         raise AllocationInvalid("config_digest")
     unit = inp.get("unit")
-    if not isinstance(unit, str) or unit == "":
+    if not isinstance(unit, str) or unit == "" or not _utf8_encodable(unit):
         raise AllocationInvalid("unit")
     seen: list[str] = []
     for slot, member in STANDING_SLOTS:
@@ -264,7 +273,7 @@ def parse_attestation(canonical: bytes) -> dict[str, object]:
         obj = _strict_load(canonical)
         if not isinstance(obj, dict) or set(obj) != ATTESTATION_KEYS or jcs(obj) != canonical:
             raise AllocationInvalid("attestation")
-    except (ValueError, UnicodeDecodeError) as e:  # JcsError, JSON errors and duplicate keys are ValueErrors
+    except (ValueError, UnicodeDecodeError, RecursionError) as e:  # JcsError, JSON errors, duplicate keys; deep nesting
         raise AllocationInvalid("attestation") from e
     if obj["arm"] not in STANDING_ARMS or obj["bucket_version"] != BP2_VERSION:
         raise AllocationInvalid("attestation")
@@ -1039,10 +1048,10 @@ STANDING_THINNING_SALT = bytes(range(0x40, 0x60))
 STANDING_IDS = {"challenger": "01JBP9000000000000000000AB", "holdout": "hold:dispute.triage-01",
                 "thinning": "thin:dispute.triage-01"}
 STANDING_CONFIG_DIGEST = "sha256:" + sha256(b"branchpoint-golden-standing-config").hex()
-HUB_BP2_ANCHOR = [("subj-a", 6314), ("subj-b", 9126), ("dec:t-golden:s1", 4309)]
+HUB_BP2_ANCHOR = [("subj-a", 6314), ("subj-b", 9126), ("dec:t-golden:s1", 4309), ("edge-1870", 0), ("edge-1081", 9999)]
 STANDING_UNITS = [
     "subj-a", "subj-b", "dec:t-golden:s1", "ünit-ß", sha256(b"decision-unit-1").hex(),
-    "01JBQ0000000000000000000D1", "u-7", "u-8",
+    "01JBQ0000000000000000000D1", "u-7", "u-8", "edge-1870", "edge-1081",  # the last two: challenger bucket 0 and 9999
 ]
 _SALT_OF = {"challenger": STANDING_CHALLENGER_SALT, "holdout": STANDING_HOLDOUT_SALT,
             "thinning": STANDING_THINNING_SALT}
@@ -1171,6 +1180,11 @@ def _standing_attestation_negatives() -> list[dict[str, str]]:
         ("absent_thinning_wrong_rate", _att_variant(thinning_experiment_id="", thinning_automation_rate_bp=9000)),
         ("holdout_budget_0_with_id", _att_variant(holdout_budget_bp=0)),
         ("duplicate_experiment_ids", _att_variant(holdout_experiment_id=STANDING_IDS["challenger"])),
+        ("challenger_present_at_10000", _att_variant(challenger_rate_bp=10000)),
+        ("thinning_present_at_10000", _att_variant(thinning_automation_rate_bp=10000)),
+        ("holdout_present_at_10000", _att_variant(holdout_budget_bp=10000)),
+        ("experiment_id_bad_grammar", _att_variant(holdout_experiment_id="hold dispute")),
+        ("unit_digest_bare", _att_variant(unit_digest="ab" * 32)),
         ("rate_as_string", ok.replace('"challenger_rate_bp":500', '"challenger_rate_bp":"500"')),
         ("rate_as_float", ok.replace('"challenger_rate_bp":500', '"challenger_rate_bp":500.0')),
     ]

@@ -702,19 +702,23 @@ experiment id and its own salt**:
 
 ### 12.3 Allocation unit
 
-Every slot of one allocation draws over **one unit**: a non-empty string, used as its UTF-8 bytes as given (no
-normalisation; §1). The unit identifies what is randomised and is fixed by the case, before any draw:
+Every slot of one allocation draws over **one unit**: a non-empty string with a UTF-8 encoding (a lone surrogate is
+refused), used as its UTF-8 bytes as given (no normalisation; §1). The unit identifies what is randomised:
 
-- For decision-api it is the champion's pre-registered `exploration` unit: the decision id of the unit's first record,
-  or the tenant-scoped business-event digest standing in for it (decision-cert v1.6 §1.1, §1.7). For a ground-truth
-  champion (no `exploration`) it is the decision id. The challenger draws over the same unit (see the producer rule
-  below).
-- The unit MUST NOT be chosen by a party that can see or predict draws. Re-submitting a case under a new unit until it
-  lands in a preferred arm is a re-roll. The salt's secrecy (§12.9) makes draws unpredictable; the actuator must also
-  keep the unit outside the caller's choice (D7 and D8 in the history, `docs/history/seam-experiments/DECISIONS.md`).
+- For decision-api it is the champion's pre-registered `exploration` unit (`unit`, `unit_source`, `unit_key_id`): the
+  decision id of the unit's first record, or the tenant-scoped business-event digest standing in for it
+  (decision-cert v1.6 §1.1, §1.7). For a ground-truth champion (no `exploration`) it is the decision id (v3 § Serving).
+  The unit is **caller-supplied**: it arrives with the Gate request.
+- **Re-roll is detected, not prevented.** The salt's secrecy (§12.9) makes a draw unpredictable, but a caller who sees
+  the served arm could resubmit a case under a new unit until it lands in a preferred arm. Every reader of §12
+  attestations (the holdout analysis, the actuator's monitoring) MUST apply v1.6 §1.1's one-case rule: records with the
+  same case digest are one case, the earliest record's sealed allocation stands, and each later unit of that case is a
+  **duplicate**, counted and reported but never analysed as a unit of its own. The challenger slice is a v1.7 attempt,
+  and its issuer already applies the rule.
 - **Producer rule.** One allocation is over one unit, so a producer MUST NOT configure a challenger whose
-  pre-registered unit differs from the champion's. v3 § Serving draws the challenger slice over the challenger's own
-  prereg unit, so the CP's challenger READY must check that the two units are equal.
+  pre-registered unit triple (`unit`, `unit_source`, `unit_key_id`) differs from the champion's. v3 § Serving draws the
+  challenger slice over the challenger's own prereg unit, so the CP's challenger READY must check that the triples are
+  equal. A challenger that changes `unit_source`, or follows a unit-key rotation, therefore waits for a new champion.
 - The unit is never sealed raw. Only its digest is (§12.7). The digest binds the record to the unit; it is not a
   secret. An actuator whose units are sensitive (a subject id, say) MUST pass a pseudonymous unit (a keyed digest), as
   decision-api already does.
@@ -746,12 +750,18 @@ else:                                                                           
 
 ### 12.5 When it applies
 
-The allocation applies to a decision the actuator would otherwise automate under a champion in force. For
-decision-api that is v3 § Serving step 3: `control.state = active` and `state.certificate ≠ null`.
+The allocation applies to a decision the actuator would otherwise automate under a champion **in force**. For
+decision-api that is v3 § Serving step 3 (`control.state = active`, `state.certificate ≠ null`) **and** the
+certificate is still in force: it has not expired, its monitor has not tripped and its key is not revoked
+(decision-cert v1.7 §1.3). Expiry and a monitor trip leave the config unchanged, and decision-api observes them itself
+(v3 § Serving, slice closes the CP does not write).
 
 - **Paused or withdrawn:** nothing is drawn and no attestation is sealed (v3 step 1).
-- **No champion in force:** the slots are ignored, and the exploration split of §11 (`explore`/`control`) is the only
-  draw (v3 step 2). The §11 arms and the §12 arms never appear on one decision.
+- **Certified but not in force** (expired, tripped or revoked): nothing is drawn and no attestation is sealed. No
+  `champion`, `holdout` or `thinned` arm is served, because there is no champion to measure against.
+- **Uncertified:** the slots are ignored. The champion's own exploration draw (`state.experiment`, v3 step 2) and a §12
+  allocation never occur on one decision. How a `challenger` decision also carries its exploration mark (v1.7 §1.2)
+  is the actuator's answer format (L5-config-da), not this section.
 - The actuator applies the allocation before it acts. The arm it serves is the arm it seals (§12.7).
 
 ### 12.6 Input rules
@@ -761,7 +771,7 @@ An allocation input is `{config_digest, unit, challenger, holdout, thinning}`. E
 The checks run **in this order**. The first failure refuses with `allocation_invalid` and names that field:
 
 1. `config_digest`: `^sha256:[0-9a-f]{64}$`;
-2. `unit`: a non-empty string;
+2. `unit`: a non-empty string with a UTF-8 encoding;
 3. for each slot in precedence order, if present: the slot is an object (field `<slot>`); its `experiment_id` is in
    the grammar and differs from every earlier present slot's (`<slot>.experiment_id`); its rate member is an integer in
    its range (`<slot>.<member>`; a boolean, string, `null` or float is not an integer); its salt is 32 bytes
@@ -784,7 +794,7 @@ strings, integers in `0..2^53−1`, keys sorted), and it is the **receipt for th
 | `challenger_experiment_id`, `challenger_rate_bp` | the challenger slot, or `""`, `0` |
 | `holdout_experiment_id`, `holdout_budget_bp` | the holdout slot, or `""`, `0` |
 | `thinning_experiment_id`, `thinning_automation_rate_bp` | the thinning slot, or `""`, `10000` |
-| `config_digest` | `sha256:` + hex SHA-256 of the exact octets the actuator's config signer signed (for decision-api: the signed `decision-api-config.v3` document it served under) |
+| `config_digest` | `sha256:` + hex SHA-256 of the served config document's bytes: the exact octets under its signer's detached signature, excluding the signing domain prefix, tenant and env, before any parse. For decision-api this is the `config.doc_sha256` its Gate answer already seals for the `decision-api-config.v3` document it served under |
 | `unit_digest` | `sha256:` + hex SHA-256(`"seam.branchpoint.standing-unit.v1\n"` ‖ unit) |
 
 ```
@@ -799,6 +809,11 @@ allocation_digest = "sha256:" || hex(SHA-256("seam.branchpoint.standing-allocati
   It is counted, never dropped: for the challenger this is decision-cert v1.7 §1.2's `not_executed` rule.
 - An actuator MAY seal only `allocation_digest` if it keeps the attestation beside the record. decision-api seals the
   object (L5-config-da).
+- `config_digest` here takes the `sha256:` form of the actuator's records. §5's receipt `config_digest` is bare hex
+  over the SDK document. The name is the same, but the documents and forms differ.
+- **Versioning.** The attestation has no version member. "Exactly these ten keys" fails closed, and the record that
+  carries it is itself versioned. A future shape takes a new digest domain (`….standing-allocation.v2`) and a new
+  unit-digest domain if the unit rule changes.
 
 ### 12.8 Verification and propensities
 
@@ -814,7 +829,9 @@ unless:
   0, a `holdout` or `thinned` arm whose slot is absent, and a `champion` arm at `automation_rate_bp = 0` are all
   refused.
 
-With the record's unit, the verifier recomputes `unit_digest`. Once a slot's salt is disclosed, it recomputes that
+With the record's unit, the verifier recomputes `unit_digest`. A verifier that holds the config document under
+`config_digest` checks that the six slot members equal that document's slots for the decision's domain (for v3:
+`challenger`, `holdout` and `automation`, mapped as in §12.2). Once a slot's salt is disclosed, it recomputes that
 slot's bucket, and the arm must follow from §12.4.
 
 **Propensities** follow from the sealed rates. They are derived, never sealed, and use integers only. With `c`, `h`, `a` the sealed
@@ -841,8 +858,14 @@ challenger slice, so it is a randomised split at `h`, analysed by unit.
 - **Disclosure.** The challenger slot's salt is revealed with its attempt (v1.6 §1.7, v1.7; §11.5's rule). The holdout and
   thinning slots are standing. Their salts are disclosed only for a **retired** experiment id: no unit draws under
   that id again, and the id is never reused. To audit a standing slot, the producer rotates its id (a new
-  `hold:`/`thin:` id), and the actuator then reveals the retired salt under §11.5's conditions (a `decision` unit,
-  single-use, bound to the tenant, env and experiment id, and audited).
+  `hold:`/`thin:` id). The actuator reveals the retired salt only after a barrier like §11.5's: the rotation has been
+  applied by every replica in every cell, plus act-by and clock skew, so no draw under the old id can still be sealed.
+  Then it reveals under §11.5's other conditions (a `decision` unit, single-use, bound to the tenant, env and
+  experiment id, and audited).
+- **Rotation re-draws every unit.** A new id means a new salt and new buckets, so a business-event unit retried across
+  a rotation can change arm (the one-case rule of §12.3 keeps the earliest). A rate change under the same id does not
+  re-draw: `bucket < rate` is nested in the rate, so raising a holdout budget keeps every unit already held out, and
+  a ramp needs no rotation.
 
 ### 12.10 Scope
 
@@ -858,12 +881,15 @@ challenger slice, so it is a randomised split at `h`, analysed by unit.
 `contract/golden/branchpoint/standing_allocation_golden.json`, generated byte-identically by both references:
 
 - `configs` holds named configurations, each with its rates, test salts and `config_digest`;
-- `cases` holds one per (configuration, unit), with each present slot's bucket, the draws (`in`, `out`, `none`), the
-  arm, the attestation, its JCS, `allocation_digest` and the derived propensities;
+- `cases` holds one per (configuration, unit), with each present slot's bucket, the draws, the arm, the attestation,
+  its JCS, `allocation_digest` and the derived propensities. In `draws`, `in` means the slot selected its arm; `out`
+  means the slot was reached and did not select it (a challenger at rate 0 included); `none` means the slot is absent
+  or not reached. `buckets` lists the bucket of every present slot, reached or not, as information. A rate-0 challenger
+  and a thinning slot at 0 do not need theirs (§12.2);
 - the `boundary_*` configurations set each slot's rate to the unit's bucket and to the bucket plus one;
 - `refusals` holds inputs with the field each must name;
 - `attestation_negatives` holds sealed bytes a verifier must refuse;
 - `hub_bp2_anchor` replays the hub's `branchpoint_bp2_bucket` golden: the challenger slot uses its salt and experiment
-  id, so `subj-a` lands in bucket 6314 in both files.
+  id, so `subj-a` lands in bucket 6314 in both files, and `edge-1870` and `edge-1081` land in buckets 0 and 9999.
 
 The file is produced here, and the hub pins it on its L5 train.

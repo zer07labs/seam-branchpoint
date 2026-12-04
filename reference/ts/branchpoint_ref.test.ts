@@ -980,6 +980,20 @@ describe("standing allocation (spec §12)", () => {
     }
   });
 
+  test("a unit without a UTF-8 encoding is refused", () => {
+    const { why: _w, ...cfg } = g.configs.mixed;
+    assert.throws(() => bp.standingAllocate({ ...cfg, unit: "a\ud800b" }), (e: unknown) => e instanceof bp.AllocationInvalid && e.field === "unit");
+  });
+
+  test("deeply nested attestation is refused", () => {
+    assert.throws(() => bp.parseAttestation(Buffer.from("[".repeat(100000))), bp.AllocationInvalid);
+  });
+
+  test("edge buckets 0 and 9999 are covered", () => {
+    const seen = new Set(g.cases.map((c: any) => c.buckets.challenger).filter((b: any) => b !== null));
+    assert.ok(seen.has(0) && seen.has(9999));
+  });
+
   test("salts never enter the attestation", () => {
     const salts = new Set<string>();
     for (const cfg of Object.values<any>(g.configs)) for (const slot of SLOTS) if (cfg[slot]) salts.add(cfg[slot].salt_hex);

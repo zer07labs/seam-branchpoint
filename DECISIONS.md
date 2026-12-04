@@ -357,8 +357,12 @@ One-way door (format): green CI and one Fable format review before merge.
   - D1's verdict B ("holdout waits for an actuator that reads the Allocation from the sealed record") becomes "the
     actuator is whoever applies the served arm and seals it itself". The actuator need not read a runtime trailer.
   - D7's Changeset actuator (terminal `HELD_OUT` route, worker recompute of a single-target unit digest) is withdrawn.
-    Two of its rules stay, now as general requirements: the unit is fixed by the case and kept outside the caller's
-    choice, and the sealed unit binds the record (now `unit_digest`, §12.3, §12.7).
+    Of its rules, only "the sealed unit binds the record" carries over (now `unit_digest`, §12.7). "A caller-supplied
+    unit only with a verifying actuator" does not: decision-api's unit is caller-supplied, so re-roll is handled by
+    detection (D-L5H-8), not prevention.
+  - D8 (default unit = the admitted subject; `decision_id` an opt-in) still governs runtime-assigned experiments. §12,
+    like §11.1, uses the `decision` unit: a subject-keyed salt is never revealed, so v1.6 certifies only `decision`
+    units (v1.6 §1.7), and the standing slots follow the champion's pre-registered unit (v3 § Serving).
   - D10 item 1 (one bucket, `bp2`) stands, and §12 reuses it. Item 6's Changeset `GOV_KINDS` are untouched (they are
     the CP's); nothing here needs them.
 - **D-L5H-2: the allocation is a fixed precedence of independent bp2 slots, not one partitioned bucket.** The CP's
@@ -387,9 +391,23 @@ One-way door (format): green CI and one Fable format review before merge.
 - **D-L5H-6: one unit per allocation (producer rule; reported to L5-config-cp).** v3 § Serving draws the challenger
   slice over the challenger's own prereg unit, and thinning and the holdout over the champion's. If the two units
   differ, one case can sit in the challenger slice under one unit and in the holdout under another, and "the units
-  reaching the holdout" is no longer a random subset of one population. §12.3 requires the units to be equal, which is a
-  CP write-rule check at challenger READY.
+  reaching the holdout" is no longer a random subset of one population. §12.3 requires the triples (`unit`,
+  `unit_source`, `unit_key_id`) to be equal, which is a CP write-rule check at challenger READY. The alternative, a
+  per-slot `unit_digest`, would be a format change, so L5-config-cp must acknowledge this before the hub pin.
 - **D-L5H-7: standing salts are revealed only for a retired id.** A standing holdout has no attempt close. Revealing
   its live salt would make every later draw under it predictable. §12.9 audits it by rotating the `hold:`/`thin:` id and
   revealing the retired salt under §11.5's conditions. v3 leaves these salts unfrozen ("Not frozen here"), so this is
   the Branchpoint side of that open item. It is reported to the L5-config units, not decided for them.
+- **D-L5H-8: re-roll is detected by the one-case rule (Fable format review, B2).** decision-api's unit comes with the
+  request, and the answer shows the arm, so draw time cannot stop a caller from resubmitting a held-out case under a
+  new decision id. §12.3 makes every reader of §12 attestations apply v1.6 §1.1's one-case rule: one case digest is
+  one case, the earliest sealed allocation stands, and later units are counted and reported as duplicates. The
+  challenger slice already has this through its v1.7 issuer. The standing slots have no issuer, so the rule is stated
+  for every reader.
+- **D-L5H-9: Fable format review (one, 2026-12-04): REVISE, all blocking findings applied.** B1: `config_digest` is
+  the document bytes without the signing prefix, tenant or env, so it equals decision-api's `config.doc_sha256`. B2:
+  D-L5H-8 above, plus D7's and D8's status corrected. B3: §12 applies only under a champion in force (v1.7 §1.3), and
+  the §11/§12 sentence is narrowed to the champion's own exploration draw. Non-blocking findings applied: the
+  `draws`/`buckets` vocabulary; units must have a UTF-8 encoding (Python and TS differed on a lone surrogate); deep
+  nesting is refused; the unit triple; the config cross-check; the barrier before a standing reveal and the
+  nested-ramp note; bucket 0 and 9999 cases; more attestation negatives; a versioning sentence.

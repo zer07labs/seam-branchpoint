@@ -99,6 +99,31 @@
       "name": "duplicate_experiment_ids"
     },
     {
+      "canonical": "{\"arm\":\"champion\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"01JBP9000000000000000000AB\",\"challenger_rate_bp\":10000,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":1000,\"holdout_experiment_id\":\"hold:dispute.triage-01\",\"thinning_automation_rate_bp\":9000,\"thinning_experiment_id\":\"thin:dispute.triage-01\",\"unit_digest\":\"sha256:7db03254076e053630a28288439d5d29991380ef3cd1261c7e57fa486a0f2fd6\"}",
+      "error": "allocation_invalid",
+      "name": "challenger_present_at_10000"
+    },
+    {
+      "canonical": "{\"arm\":\"champion\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"01JBP9000000000000000000AB\",\"challenger_rate_bp\":500,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":1000,\"holdout_experiment_id\":\"hold:dispute.triage-01\",\"thinning_automation_rate_bp\":10000,\"thinning_experiment_id\":\"thin:dispute.triage-01\",\"unit_digest\":\"sha256:7db03254076e053630a28288439d5d29991380ef3cd1261c7e57fa486a0f2fd6\"}",
+      "error": "allocation_invalid",
+      "name": "thinning_present_at_10000"
+    },
+    {
+      "canonical": "{\"arm\":\"champion\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"01JBP9000000000000000000AB\",\"challenger_rate_bp\":500,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":10000,\"holdout_experiment_id\":\"hold:dispute.triage-01\",\"thinning_automation_rate_bp\":9000,\"thinning_experiment_id\":\"thin:dispute.triage-01\",\"unit_digest\":\"sha256:7db03254076e053630a28288439d5d29991380ef3cd1261c7e57fa486a0f2fd6\"}",
+      "error": "allocation_invalid",
+      "name": "holdout_present_at_10000"
+    },
+    {
+      "canonical": "{\"arm\":\"champion\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"01JBP9000000000000000000AB\",\"challenger_rate_bp\":500,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":1000,\"holdout_experiment_id\":\"hold dispute\",\"thinning_automation_rate_bp\":9000,\"thinning_experiment_id\":\"thin:dispute.triage-01\",\"unit_digest\":\"sha256:7db03254076e053630a28288439d5d29991380ef3cd1261c7e57fa486a0f2fd6\"}",
+      "error": "allocation_invalid",
+      "name": "experiment_id_bad_grammar"
+    },
+    {
+      "canonical": "{\"arm\":\"champion\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"01JBP9000000000000000000AB\",\"challenger_rate_bp\":500,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":1000,\"holdout_experiment_id\":\"hold:dispute.triage-01\",\"thinning_automation_rate_bp\":9000,\"thinning_experiment_id\":\"thin:dispute.triage-01\",\"unit_digest\":\"abababababababababababababababababababababababababababababababab\"}",
+      "error": "allocation_invalid",
+      "name": "unit_digest_bare"
+    },
+    {
       "canonical": "{\"arm\":\"champion\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"01JBP9000000000000000000AB\",\"challenger_rate_bp\":\"500\",\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":1000,\"holdout_experiment_id\":\"hold:dispute.triage-01\",\"thinning_automation_rate_bp\":9000,\"thinning_experiment_id\":\"thin:dispute.triage-01\",\"unit_digest\":\"sha256:7db03254076e053630a28288439d5d29991380ef3cd1261c7e57fa486a0f2fd6\"}",
       "error": "allocation_invalid",
       "name": "rate_as_string"
@@ -386,6 +411,74 @@
       "unit_utf8_hex": "752d38"
     },
     {
+      "allocation_digest": "sha256:4434f1ce06a79fc9ec89e74df11b08b5f795063c12dd21289a38ed11b2bc8283",
+      "arm": "champion",
+      "attestation": {
+        "arm": "champion",
+        "bucket_version": "bp2",
+        "challenger_experiment_id": "",
+        "challenger_rate_bp": 0,
+        "config_digest": "sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd",
+        "holdout_budget_bp": 0,
+        "holdout_experiment_id": "",
+        "thinning_automation_rate_bp": 10000,
+        "thinning_experiment_id": "",
+        "unit_digest": "sha256:3f3092399788ba321f75d9181939a4411083e6d96542eebd5aabb5ca26f57083"
+      },
+      "buckets": {
+        "challenger": null,
+        "holdout": null,
+        "thinning": null
+      },
+      "canonical": "{\"arm\":\"champion\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"\",\"challenger_rate_bp\":0,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":0,\"holdout_experiment_id\":\"\",\"thinning_automation_rate_bp\":10000,\"thinning_experiment_id\":\"\",\"unit_digest\":\"sha256:3f3092399788ba321f75d9181939a4411083e6d96542eebd5aabb5ca26f57083\"}",
+      "config": "champion_only",
+      "draws": {
+        "challenger": "none",
+        "holdout": "none",
+        "thinning": "none"
+      },
+      "propensity": {
+        "conditional_bp": 10000,
+        "marginal_e12": 1000000000000
+      },
+      "unit": "edge-1870",
+      "unit_utf8_hex": "656467652d31383730"
+    },
+    {
+      "allocation_digest": "sha256:e150303430f191e90b9c70938de1081e909e072293c2c427fdcdc776639e4700",
+      "arm": "champion",
+      "attestation": {
+        "arm": "champion",
+        "bucket_version": "bp2",
+        "challenger_experiment_id": "",
+        "challenger_rate_bp": 0,
+        "config_digest": "sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd",
+        "holdout_budget_bp": 0,
+        "holdout_experiment_id": "",
+        "thinning_automation_rate_bp": 10000,
+        "thinning_experiment_id": "",
+        "unit_digest": "sha256:cee22318a48480cf5fc22a28198238fd22f53d9f44b4500ac292c14bc3c86579"
+      },
+      "buckets": {
+        "challenger": null,
+        "holdout": null,
+        "thinning": null
+      },
+      "canonical": "{\"arm\":\"champion\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"\",\"challenger_rate_bp\":0,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":0,\"holdout_experiment_id\":\"\",\"thinning_automation_rate_bp\":10000,\"thinning_experiment_id\":\"\",\"unit_digest\":\"sha256:cee22318a48480cf5fc22a28198238fd22f53d9f44b4500ac292c14bc3c86579\"}",
+      "config": "champion_only",
+      "draws": {
+        "challenger": "none",
+        "holdout": "none",
+        "thinning": "none"
+      },
+      "propensity": {
+        "conditional_bp": 10000,
+        "marginal_e12": 1000000000000
+      },
+      "unit": "edge-1081",
+      "unit_utf8_hex": "656467652d31303831"
+    },
+    {
       "allocation_digest": "sha256:97f70eeead19c3d79dd08b8b1ce65e17ed688ec68187405daae815e1c4786c28",
       "arm": "champion",
       "attestation": {
@@ -656,6 +749,74 @@
       },
       "unit": "u-8",
       "unit_utf8_hex": "752d38"
+    },
+    {
+      "allocation_digest": "sha256:527eef67e10096ecbb814cc50048e3f8b63752a32cdc9b922608d1daace7d5dc",
+      "arm": "challenger",
+      "attestation": {
+        "arm": "challenger",
+        "bucket_version": "bp2",
+        "challenger_experiment_id": "01JBP9000000000000000000AB",
+        "challenger_rate_bp": 500,
+        "config_digest": "sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd",
+        "holdout_budget_bp": 0,
+        "holdout_experiment_id": "",
+        "thinning_automation_rate_bp": 10000,
+        "thinning_experiment_id": "",
+        "unit_digest": "sha256:3f3092399788ba321f75d9181939a4411083e6d96542eebd5aabb5ca26f57083"
+      },
+      "buckets": {
+        "challenger": 0,
+        "holdout": null,
+        "thinning": null
+      },
+      "canonical": "{\"arm\":\"challenger\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"01JBP9000000000000000000AB\",\"challenger_rate_bp\":500,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":0,\"holdout_experiment_id\":\"\",\"thinning_automation_rate_bp\":10000,\"thinning_experiment_id\":\"\",\"unit_digest\":\"sha256:3f3092399788ba321f75d9181939a4411083e6d96542eebd5aabb5ca26f57083\"}",
+      "config": "challenger",
+      "draws": {
+        "challenger": "in",
+        "holdout": "none",
+        "thinning": "none"
+      },
+      "propensity": {
+        "conditional_bp": 500,
+        "marginal_e12": 50000000000
+      },
+      "unit": "edge-1870",
+      "unit_utf8_hex": "656467652d31383730"
+    },
+    {
+      "allocation_digest": "sha256:2f1fdc3f0ce971365f4953667fafc093de95f138b085c39ce1a9d6cb48b69c7b",
+      "arm": "champion",
+      "attestation": {
+        "arm": "champion",
+        "bucket_version": "bp2",
+        "challenger_experiment_id": "01JBP9000000000000000000AB",
+        "challenger_rate_bp": 500,
+        "config_digest": "sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd",
+        "holdout_budget_bp": 0,
+        "holdout_experiment_id": "",
+        "thinning_automation_rate_bp": 10000,
+        "thinning_experiment_id": "",
+        "unit_digest": "sha256:cee22318a48480cf5fc22a28198238fd22f53d9f44b4500ac292c14bc3c86579"
+      },
+      "buckets": {
+        "challenger": 9999,
+        "holdout": null,
+        "thinning": null
+      },
+      "canonical": "{\"arm\":\"champion\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"01JBP9000000000000000000AB\",\"challenger_rate_bp\":500,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":0,\"holdout_experiment_id\":\"\",\"thinning_automation_rate_bp\":10000,\"thinning_experiment_id\":\"\",\"unit_digest\":\"sha256:cee22318a48480cf5fc22a28198238fd22f53d9f44b4500ac292c14bc3c86579\"}",
+      "config": "challenger",
+      "draws": {
+        "challenger": "out",
+        "holdout": "none",
+        "thinning": "none"
+      },
+      "propensity": {
+        "conditional_bp": 10000,
+        "marginal_e12": 950000000000
+      },
+      "unit": "edge-1081",
+      "unit_utf8_hex": "656467652d31303831"
     },
     {
       "allocation_digest": "sha256:6aeed3e24a2fe9462706f3204a7f02a15830dc7f15889cc91ef2624108cefcb2",
@@ -930,6 +1091,74 @@
       "unit_utf8_hex": "752d38"
     },
     {
+      "allocation_digest": "sha256:910f75d4e65ca06494313950b43cce3a4e732432302a07ae1e04030e1e409fbb",
+      "arm": "champion",
+      "attestation": {
+        "arm": "champion",
+        "bucket_version": "bp2",
+        "challenger_experiment_id": "01JBP9000000000000000000AB",
+        "challenger_rate_bp": 0,
+        "config_digest": "sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd",
+        "holdout_budget_bp": 0,
+        "holdout_experiment_id": "",
+        "thinning_automation_rate_bp": 10000,
+        "thinning_experiment_id": "",
+        "unit_digest": "sha256:3f3092399788ba321f75d9181939a4411083e6d96542eebd5aabb5ca26f57083"
+      },
+      "buckets": {
+        "challenger": 0,
+        "holdout": null,
+        "thinning": null
+      },
+      "canonical": "{\"arm\":\"champion\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"01JBP9000000000000000000AB\",\"challenger_rate_bp\":0,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":0,\"holdout_experiment_id\":\"\",\"thinning_automation_rate_bp\":10000,\"thinning_experiment_id\":\"\",\"unit_digest\":\"sha256:3f3092399788ba321f75d9181939a4411083e6d96542eebd5aabb5ca26f57083\"}",
+      "config": "challenger_closed",
+      "draws": {
+        "challenger": "out",
+        "holdout": "none",
+        "thinning": "none"
+      },
+      "propensity": {
+        "conditional_bp": 10000,
+        "marginal_e12": 1000000000000
+      },
+      "unit": "edge-1870",
+      "unit_utf8_hex": "656467652d31383730"
+    },
+    {
+      "allocation_digest": "sha256:11fd0218d8013495969dca61573334b1933708a00634a0b5e9fcd4558f56fae1",
+      "arm": "champion",
+      "attestation": {
+        "arm": "champion",
+        "bucket_version": "bp2",
+        "challenger_experiment_id": "01JBP9000000000000000000AB",
+        "challenger_rate_bp": 0,
+        "config_digest": "sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd",
+        "holdout_budget_bp": 0,
+        "holdout_experiment_id": "",
+        "thinning_automation_rate_bp": 10000,
+        "thinning_experiment_id": "",
+        "unit_digest": "sha256:cee22318a48480cf5fc22a28198238fd22f53d9f44b4500ac292c14bc3c86579"
+      },
+      "buckets": {
+        "challenger": 9999,
+        "holdout": null,
+        "thinning": null
+      },
+      "canonical": "{\"arm\":\"champion\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"01JBP9000000000000000000AB\",\"challenger_rate_bp\":0,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":0,\"holdout_experiment_id\":\"\",\"thinning_automation_rate_bp\":10000,\"thinning_experiment_id\":\"\",\"unit_digest\":\"sha256:cee22318a48480cf5fc22a28198238fd22f53d9f44b4500ac292c14bc3c86579\"}",
+      "config": "challenger_closed",
+      "draws": {
+        "challenger": "out",
+        "holdout": "none",
+        "thinning": "none"
+      },
+      "propensity": {
+        "conditional_bp": 10000,
+        "marginal_e12": 1000000000000
+      },
+      "unit": "edge-1081",
+      "unit_utf8_hex": "656467652d31303831"
+    },
+    {
       "allocation_digest": "sha256:d61a531fee4edab92657ee53cd15f17af37cb9b8cab1f2587cacebbf703ded48",
       "arm": "champion",
       "attestation": {
@@ -1200,6 +1429,74 @@
       },
       "unit": "u-8",
       "unit_utf8_hex": "752d38"
+    },
+    {
+      "allocation_digest": "sha256:66b1bdd143cfb210f6318de2cf6c18152c3306ae9a593fc338b16709c7c62e7f",
+      "arm": "champion",
+      "attestation": {
+        "arm": "champion",
+        "bucket_version": "bp2",
+        "challenger_experiment_id": "",
+        "challenger_rate_bp": 0,
+        "config_digest": "sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd",
+        "holdout_budget_bp": 1000,
+        "holdout_experiment_id": "hold:dispute.triage-01",
+        "thinning_automation_rate_bp": 10000,
+        "thinning_experiment_id": "",
+        "unit_digest": "sha256:3f3092399788ba321f75d9181939a4411083e6d96542eebd5aabb5ca26f57083"
+      },
+      "buckets": {
+        "challenger": null,
+        "holdout": 1922,
+        "thinning": null
+      },
+      "canonical": "{\"arm\":\"champion\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"\",\"challenger_rate_bp\":0,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":1000,\"holdout_experiment_id\":\"hold:dispute.triage-01\",\"thinning_automation_rate_bp\":10000,\"thinning_experiment_id\":\"\",\"unit_digest\":\"sha256:3f3092399788ba321f75d9181939a4411083e6d96542eebd5aabb5ca26f57083\"}",
+      "config": "holdout",
+      "draws": {
+        "challenger": "none",
+        "holdout": "out",
+        "thinning": "none"
+      },
+      "propensity": {
+        "conditional_bp": 10000,
+        "marginal_e12": 900000000000
+      },
+      "unit": "edge-1870",
+      "unit_utf8_hex": "656467652d31383730"
+    },
+    {
+      "allocation_digest": "sha256:25a2f84c9e4af0c79c44dab4be1d028cb4e92a3406674789ee09179dbc47fea1",
+      "arm": "champion",
+      "attestation": {
+        "arm": "champion",
+        "bucket_version": "bp2",
+        "challenger_experiment_id": "",
+        "challenger_rate_bp": 0,
+        "config_digest": "sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd",
+        "holdout_budget_bp": 1000,
+        "holdout_experiment_id": "hold:dispute.triage-01",
+        "thinning_automation_rate_bp": 10000,
+        "thinning_experiment_id": "",
+        "unit_digest": "sha256:cee22318a48480cf5fc22a28198238fd22f53d9f44b4500ac292c14bc3c86579"
+      },
+      "buckets": {
+        "challenger": null,
+        "holdout": 6089,
+        "thinning": null
+      },
+      "canonical": "{\"arm\":\"champion\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"\",\"challenger_rate_bp\":0,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":1000,\"holdout_experiment_id\":\"hold:dispute.triage-01\",\"thinning_automation_rate_bp\":10000,\"thinning_experiment_id\":\"\",\"unit_digest\":\"sha256:cee22318a48480cf5fc22a28198238fd22f53d9f44b4500ac292c14bc3c86579\"}",
+      "config": "holdout",
+      "draws": {
+        "challenger": "none",
+        "holdout": "out",
+        "thinning": "none"
+      },
+      "propensity": {
+        "conditional_bp": 10000,
+        "marginal_e12": 900000000000
+      },
+      "unit": "edge-1081",
+      "unit_utf8_hex": "656467652d31303831"
     },
     {
       "allocation_digest": "sha256:999113435d1095366dbea887063cfe7d0c8d704a22c9019d44a09ba317e8634c",
@@ -1474,6 +1771,74 @@
       "unit_utf8_hex": "752d38"
     },
     {
+      "allocation_digest": "sha256:ed2217c7c46d28cddb26b8866307d229c6bbb86a6f4dc9bd8863466023197fb1",
+      "arm": "champion",
+      "attestation": {
+        "arm": "champion",
+        "bucket_version": "bp2",
+        "challenger_experiment_id": "",
+        "challenger_rate_bp": 0,
+        "config_digest": "sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd",
+        "holdout_budget_bp": 0,
+        "holdout_experiment_id": "",
+        "thinning_automation_rate_bp": 9000,
+        "thinning_experiment_id": "thin:dispute.triage-01",
+        "unit_digest": "sha256:3f3092399788ba321f75d9181939a4411083e6d96542eebd5aabb5ca26f57083"
+      },
+      "buckets": {
+        "challenger": null,
+        "holdout": null,
+        "thinning": 3833
+      },
+      "canonical": "{\"arm\":\"champion\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"\",\"challenger_rate_bp\":0,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":0,\"holdout_experiment_id\":\"\",\"thinning_automation_rate_bp\":9000,\"thinning_experiment_id\":\"thin:dispute.triage-01\",\"unit_digest\":\"sha256:3f3092399788ba321f75d9181939a4411083e6d96542eebd5aabb5ca26f57083\"}",
+      "config": "thinning",
+      "draws": {
+        "challenger": "none",
+        "holdout": "none",
+        "thinning": "out"
+      },
+      "propensity": {
+        "conditional_bp": 9000,
+        "marginal_e12": 900000000000
+      },
+      "unit": "edge-1870",
+      "unit_utf8_hex": "656467652d31383730"
+    },
+    {
+      "allocation_digest": "sha256:48a0d62bc3772afcac6e90876b74fb8b252b8aac6166684fd50619028fb0a60c",
+      "arm": "champion",
+      "attestation": {
+        "arm": "champion",
+        "bucket_version": "bp2",
+        "challenger_experiment_id": "",
+        "challenger_rate_bp": 0,
+        "config_digest": "sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd",
+        "holdout_budget_bp": 0,
+        "holdout_experiment_id": "",
+        "thinning_automation_rate_bp": 9000,
+        "thinning_experiment_id": "thin:dispute.triage-01",
+        "unit_digest": "sha256:cee22318a48480cf5fc22a28198238fd22f53d9f44b4500ac292c14bc3c86579"
+      },
+      "buckets": {
+        "challenger": null,
+        "holdout": null,
+        "thinning": 4714
+      },
+      "canonical": "{\"arm\":\"champion\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"\",\"challenger_rate_bp\":0,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":0,\"holdout_experiment_id\":\"\",\"thinning_automation_rate_bp\":9000,\"thinning_experiment_id\":\"thin:dispute.triage-01\",\"unit_digest\":\"sha256:cee22318a48480cf5fc22a28198238fd22f53d9f44b4500ac292c14bc3c86579\"}",
+      "config": "thinning",
+      "draws": {
+        "challenger": "none",
+        "holdout": "none",
+        "thinning": "out"
+      },
+      "propensity": {
+        "conditional_bp": 9000,
+        "marginal_e12": 900000000000
+      },
+      "unit": "edge-1081",
+      "unit_utf8_hex": "656467652d31303831"
+    },
+    {
       "allocation_digest": "sha256:4b4758b0d56bac56e01256a27aefc2ba5fcc71bc26b20e444de189e4524e5ca4",
       "arm": "thinned",
       "attestation": {
@@ -1744,6 +2109,74 @@
       },
       "unit": "u-8",
       "unit_utf8_hex": "752d38"
+    },
+    {
+      "allocation_digest": "sha256:339c2297c0f80ff836be4bb25e2aa7344cc295d740daf68e0a09128e0242d741",
+      "arm": "thinned",
+      "attestation": {
+        "arm": "thinned",
+        "bucket_version": "bp2",
+        "challenger_experiment_id": "",
+        "challenger_rate_bp": 0,
+        "config_digest": "sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd",
+        "holdout_budget_bp": 0,
+        "holdout_experiment_id": "",
+        "thinning_automation_rate_bp": 0,
+        "thinning_experiment_id": "thin:dispute.triage-01",
+        "unit_digest": "sha256:3f3092399788ba321f75d9181939a4411083e6d96542eebd5aabb5ca26f57083"
+      },
+      "buckets": {
+        "challenger": null,
+        "holdout": null,
+        "thinning": 3833
+      },
+      "canonical": "{\"arm\":\"thinned\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"\",\"challenger_rate_bp\":0,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":0,\"holdout_experiment_id\":\"\",\"thinning_automation_rate_bp\":0,\"thinning_experiment_id\":\"thin:dispute.triage-01\",\"unit_digest\":\"sha256:3f3092399788ba321f75d9181939a4411083e6d96542eebd5aabb5ca26f57083\"}",
+      "config": "thinning_zero",
+      "draws": {
+        "challenger": "none",
+        "holdout": "none",
+        "thinning": "in"
+      },
+      "propensity": {
+        "conditional_bp": 10000,
+        "marginal_e12": 1000000000000
+      },
+      "unit": "edge-1870",
+      "unit_utf8_hex": "656467652d31383730"
+    },
+    {
+      "allocation_digest": "sha256:4b84fc9c291031c27633863692b5490c83d62269901999ad13513d53ee18a221",
+      "arm": "thinned",
+      "attestation": {
+        "arm": "thinned",
+        "bucket_version": "bp2",
+        "challenger_experiment_id": "",
+        "challenger_rate_bp": 0,
+        "config_digest": "sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd",
+        "holdout_budget_bp": 0,
+        "holdout_experiment_id": "",
+        "thinning_automation_rate_bp": 0,
+        "thinning_experiment_id": "thin:dispute.triage-01",
+        "unit_digest": "sha256:cee22318a48480cf5fc22a28198238fd22f53d9f44b4500ac292c14bc3c86579"
+      },
+      "buckets": {
+        "challenger": null,
+        "holdout": null,
+        "thinning": 4714
+      },
+      "canonical": "{\"arm\":\"thinned\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"\",\"challenger_rate_bp\":0,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":0,\"holdout_experiment_id\":\"\",\"thinning_automation_rate_bp\":0,\"thinning_experiment_id\":\"thin:dispute.triage-01\",\"unit_digest\":\"sha256:cee22318a48480cf5fc22a28198238fd22f53d9f44b4500ac292c14bc3c86579\"}",
+      "config": "thinning_zero",
+      "draws": {
+        "challenger": "none",
+        "holdout": "none",
+        "thinning": "in"
+      },
+      "propensity": {
+        "conditional_bp": 10000,
+        "marginal_e12": 1000000000000
+      },
+      "unit": "edge-1081",
+      "unit_utf8_hex": "656467652d31303831"
     },
     {
       "allocation_digest": "sha256:d560ecf4f1e85c41db29b24687faa0d02dd454a5bd0e4880d5cec154c475b182",
@@ -2018,6 +2451,74 @@
       "unit_utf8_hex": "752d38"
     },
     {
+      "allocation_digest": "sha256:e5aa80b55623ca18d08a785e22b0b9f2070fcaadf7dd557da2a38af39d9b4ca5",
+      "arm": "challenger",
+      "attestation": {
+        "arm": "challenger",
+        "bucket_version": "bp2",
+        "challenger_experiment_id": "01JBP9000000000000000000AB",
+        "challenger_rate_bp": 3000,
+        "config_digest": "sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd",
+        "holdout_budget_bp": 3000,
+        "holdout_experiment_id": "hold:dispute.triage-01",
+        "thinning_automation_rate_bp": 5000,
+        "thinning_experiment_id": "thin:dispute.triage-01",
+        "unit_digest": "sha256:3f3092399788ba321f75d9181939a4411083e6d96542eebd5aabb5ca26f57083"
+      },
+      "buckets": {
+        "challenger": 0,
+        "holdout": 1922,
+        "thinning": 3833
+      },
+      "canonical": "{\"arm\":\"challenger\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"01JBP9000000000000000000AB\",\"challenger_rate_bp\":3000,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":3000,\"holdout_experiment_id\":\"hold:dispute.triage-01\",\"thinning_automation_rate_bp\":5000,\"thinning_experiment_id\":\"thin:dispute.triage-01\",\"unit_digest\":\"sha256:3f3092399788ba321f75d9181939a4411083e6d96542eebd5aabb5ca26f57083\"}",
+      "config": "mixed",
+      "draws": {
+        "challenger": "in",
+        "holdout": "none",
+        "thinning": "none"
+      },
+      "propensity": {
+        "conditional_bp": 3000,
+        "marginal_e12": 300000000000
+      },
+      "unit": "edge-1870",
+      "unit_utf8_hex": "656467652d31383730"
+    },
+    {
+      "allocation_digest": "sha256:e14a8867f2b7c17fc45b6ad9bf74edddc496e77289c26a21dfb536f1ea88240a",
+      "arm": "champion",
+      "attestation": {
+        "arm": "champion",
+        "bucket_version": "bp2",
+        "challenger_experiment_id": "01JBP9000000000000000000AB",
+        "challenger_rate_bp": 3000,
+        "config_digest": "sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd",
+        "holdout_budget_bp": 3000,
+        "holdout_experiment_id": "hold:dispute.triage-01",
+        "thinning_automation_rate_bp": 5000,
+        "thinning_experiment_id": "thin:dispute.triage-01",
+        "unit_digest": "sha256:cee22318a48480cf5fc22a28198238fd22f53d9f44b4500ac292c14bc3c86579"
+      },
+      "buckets": {
+        "challenger": 9999,
+        "holdout": 6089,
+        "thinning": 4714
+      },
+      "canonical": "{\"arm\":\"champion\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"01JBP9000000000000000000AB\",\"challenger_rate_bp\":3000,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":3000,\"holdout_experiment_id\":\"hold:dispute.triage-01\",\"thinning_automation_rate_bp\":5000,\"thinning_experiment_id\":\"thin:dispute.triage-01\",\"unit_digest\":\"sha256:cee22318a48480cf5fc22a28198238fd22f53d9f44b4500ac292c14bc3c86579\"}",
+      "config": "mixed",
+      "draws": {
+        "challenger": "out",
+        "holdout": "out",
+        "thinning": "out"
+      },
+      "propensity": {
+        "conditional_bp": 5000,
+        "marginal_e12": 245000000000
+      },
+      "unit": "edge-1081",
+      "unit_utf8_hex": "656467652d31303831"
+    },
+    {
       "allocation_digest": "sha256:99e61cc508763df1956476d5f73dca07d1d8c9e942a540a50172b5a125261d4a",
       "arm": "challenger",
       "attestation": {
@@ -2290,6 +2791,74 @@
       "unit_utf8_hex": "752d38"
     },
     {
+      "allocation_digest": "sha256:5436e35fff010e6b30897e162bf900246be5f678fb5a69f5c88648b0cb687392",
+      "arm": "challenger",
+      "attestation": {
+        "arm": "challenger",
+        "bucket_version": "bp2",
+        "challenger_experiment_id": "01JBP9000000000000000000AB",
+        "challenger_rate_bp": 9999,
+        "config_digest": "sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd",
+        "holdout_budget_bp": 9999,
+        "holdout_experiment_id": "hold:dispute.triage-01",
+        "thinning_automation_rate_bp": 1,
+        "thinning_experiment_id": "thin:dispute.triage-01",
+        "unit_digest": "sha256:3f3092399788ba321f75d9181939a4411083e6d96542eebd5aabb5ca26f57083"
+      },
+      "buckets": {
+        "challenger": 0,
+        "holdout": 1922,
+        "thinning": 3833
+      },
+      "canonical": "{\"arm\":\"challenger\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"01JBP9000000000000000000AB\",\"challenger_rate_bp\":9999,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":9999,\"holdout_experiment_id\":\"hold:dispute.triage-01\",\"thinning_automation_rate_bp\":1,\"thinning_experiment_id\":\"thin:dispute.triage-01\",\"unit_digest\":\"sha256:3f3092399788ba321f75d9181939a4411083e6d96542eebd5aabb5ca26f57083\"}",
+      "config": "bounds",
+      "draws": {
+        "challenger": "in",
+        "holdout": "none",
+        "thinning": "none"
+      },
+      "propensity": {
+        "conditional_bp": 9999,
+        "marginal_e12": 999900000000
+      },
+      "unit": "edge-1870",
+      "unit_utf8_hex": "656467652d31383730"
+    },
+    {
+      "allocation_digest": "sha256:6d5970b78bab709ce641704c4e3545630a74d0b8a44046aea2ec441151f9ffc4",
+      "arm": "holdout",
+      "attestation": {
+        "arm": "holdout",
+        "bucket_version": "bp2",
+        "challenger_experiment_id": "01JBP9000000000000000000AB",
+        "challenger_rate_bp": 9999,
+        "config_digest": "sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd",
+        "holdout_budget_bp": 9999,
+        "holdout_experiment_id": "hold:dispute.triage-01",
+        "thinning_automation_rate_bp": 1,
+        "thinning_experiment_id": "thin:dispute.triage-01",
+        "unit_digest": "sha256:cee22318a48480cf5fc22a28198238fd22f53d9f44b4500ac292c14bc3c86579"
+      },
+      "buckets": {
+        "challenger": 9999,
+        "holdout": 6089,
+        "thinning": 4714
+      },
+      "canonical": "{\"arm\":\"holdout\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"01JBP9000000000000000000AB\",\"challenger_rate_bp\":9999,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":9999,\"holdout_experiment_id\":\"hold:dispute.triage-01\",\"thinning_automation_rate_bp\":1,\"thinning_experiment_id\":\"thin:dispute.triage-01\",\"unit_digest\":\"sha256:cee22318a48480cf5fc22a28198238fd22f53d9f44b4500ac292c14bc3c86579\"}",
+      "config": "bounds",
+      "draws": {
+        "challenger": "out",
+        "holdout": "in",
+        "thinning": "none"
+      },
+      "propensity": {
+        "conditional_bp": 9999,
+        "marginal_e12": 99990000
+      },
+      "unit": "edge-1081",
+      "unit_utf8_hex": "656467652d31303831"
+    },
+    {
       "allocation_digest": "sha256:e6768bea6c66524334aa35ed0c0ef65d40ff9c08151dfa9120da48755fdc1329",
       "arm": "champion",
       "attestation": {
@@ -2560,6 +3129,74 @@
       },
       "unit": "u-8",
       "unit_utf8_hex": "752d38"
+    },
+    {
+      "allocation_digest": "sha256:9584fd7605de37ab15afabf02cf55cf8d20f1f0c8177e74e44e914ecc69f64a6",
+      "arm": "challenger",
+      "attestation": {
+        "arm": "challenger",
+        "bucket_version": "bp2",
+        "challenger_experiment_id": "01JBP9000000000000000000AB",
+        "challenger_rate_bp": 1,
+        "config_digest": "sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd",
+        "holdout_budget_bp": 1,
+        "holdout_experiment_id": "hold:dispute.triage-01",
+        "thinning_automation_rate_bp": 9999,
+        "thinning_experiment_id": "thin:dispute.triage-01",
+        "unit_digest": "sha256:3f3092399788ba321f75d9181939a4411083e6d96542eebd5aabb5ca26f57083"
+      },
+      "buckets": {
+        "challenger": 0,
+        "holdout": 1922,
+        "thinning": 3833
+      },
+      "canonical": "{\"arm\":\"challenger\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"01JBP9000000000000000000AB\",\"challenger_rate_bp\":1,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":1,\"holdout_experiment_id\":\"hold:dispute.triage-01\",\"thinning_automation_rate_bp\":9999,\"thinning_experiment_id\":\"thin:dispute.triage-01\",\"unit_digest\":\"sha256:3f3092399788ba321f75d9181939a4411083e6d96542eebd5aabb5ca26f57083\"}",
+      "config": "bounds_low",
+      "draws": {
+        "challenger": "in",
+        "holdout": "none",
+        "thinning": "none"
+      },
+      "propensity": {
+        "conditional_bp": 1,
+        "marginal_e12": 100000000
+      },
+      "unit": "edge-1870",
+      "unit_utf8_hex": "656467652d31383730"
+    },
+    {
+      "allocation_digest": "sha256:ed29e344d315125f9987ea02375e8489c30339895142a4108bad47c7079d361a",
+      "arm": "champion",
+      "attestation": {
+        "arm": "champion",
+        "bucket_version": "bp2",
+        "challenger_experiment_id": "01JBP9000000000000000000AB",
+        "challenger_rate_bp": 1,
+        "config_digest": "sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd",
+        "holdout_budget_bp": 1,
+        "holdout_experiment_id": "hold:dispute.triage-01",
+        "thinning_automation_rate_bp": 9999,
+        "thinning_experiment_id": "thin:dispute.triage-01",
+        "unit_digest": "sha256:cee22318a48480cf5fc22a28198238fd22f53d9f44b4500ac292c14bc3c86579"
+      },
+      "buckets": {
+        "challenger": 9999,
+        "holdout": 6089,
+        "thinning": 4714
+      },
+      "canonical": "{\"arm\":\"champion\",\"bucket_version\":\"bp2\",\"challenger_experiment_id\":\"01JBP9000000000000000000AB\",\"challenger_rate_bp\":1,\"config_digest\":\"sha256:e410091632d2f269a2e6303b5efe1d5ec48cd9febd06d584bff49791beef77fd\",\"holdout_budget_bp\":1,\"holdout_experiment_id\":\"hold:dispute.triage-01\",\"thinning_automation_rate_bp\":9999,\"thinning_experiment_id\":\"thin:dispute.triage-01\",\"unit_digest\":\"sha256:cee22318a48480cf5fc22a28198238fd22f53d9f44b4500ac292c14bc3c86579\"}",
+      "config": "bounds_low",
+      "draws": {
+        "challenger": "out",
+        "holdout": "out",
+        "thinning": "out"
+      },
+      "propensity": {
+        "conditional_bp": 9999,
+        "marginal_e12": 999700029999
+      },
+      "unit": "edge-1081",
+      "unit_utf8_hex": "656467652d31303831"
     },
     {
       "allocation_digest": "sha256:54134c8e88d51a8d85dd2b3186cec02c7aceeb03759fc2a6d08d9ce96e1c339f",
@@ -2975,6 +3612,14 @@
       {
         "bucket": 4309,
         "unit": "dec:t-golden:s1"
+      },
+      {
+        "bucket": 0,
+        "unit": "edge-1870"
+      },
+      {
+        "bucket": 9999,
+        "unit": "edge-1081"
       }
     ]
   },

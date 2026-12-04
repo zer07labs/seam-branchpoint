@@ -181,7 +181,8 @@ const absent = (v: unknown): boolean => v === undefined || v === null;
 export function standingCheck(inp: Record<string, unknown>): void {
   if (!full(DIGEST_RE, get(inp, "config_digest"))) throw new AllocationInvalid("config_digest");
   const unit = get(inp, "unit");
-  if (typeof unit !== "string" || unit === "") throw new AllocationInvalid("unit");
+  // a string with a UTF-8 encoding: a lone surrogate is refused (Buffer.from would hash U+FFFD for it)
+  if (typeof unit !== "string" || unit === "" || !unit.isWellFormed()) throw new AllocationInvalid("unit");
   const seen: string[] = [];
   for (const [slot, member] of STANDING_SLOTS) {
     const s = get(inp, slot);
@@ -1126,10 +1127,10 @@ const STANDING_IDS: Record<string, string> = {
   thinning: "thin:dispute.triage-01",
 };
 const STANDING_CONFIG_DIGEST = "sha256:" + hex(sha256(utf8("branchpoint-golden-standing-config")));
-const HUB_BP2_ANCHOR: [string, number][] = [["subj-a", 6314], ["subj-b", 9126], ["dec:t-golden:s1", 4309]];
+const HUB_BP2_ANCHOR: [string, number][] = [["subj-a", 6314], ["subj-b", 9126], ["dec:t-golden:s1", 4309], ["edge-1870", 0], ["edge-1081", 9999]];
 const STANDING_UNITS = [
   "subj-a", "subj-b", "dec:t-golden:s1", "ünit-ß", hex(sha256(utf8("decision-unit-1"))),
-  "01JBQ0000000000000000000D1", "u-7", "u-8",
+  "01JBQ0000000000000000000D1", "u-7", "u-8", "edge-1870", "edge-1081", // the last two: challenger bucket 0 and 9999
 ];
 const memberOf = (slot: string): string => STANDING_SLOTS.find(([s]) => s === slot)![1];
 
@@ -1247,6 +1248,11 @@ function standingAttestationNegatives(): Record<string, string>[] {
     ["absent_thinning_wrong_rate", attVariant({ thinning_experiment_id: "", thinning_automation_rate_bp: 9000 })],
     ["holdout_budget_0_with_id", attVariant({ holdout_budget_bp: 0 })],
     ["duplicate_experiment_ids", attVariant({ holdout_experiment_id: STANDING_IDS.challenger })],
+    ["challenger_present_at_10000", attVariant({ challenger_rate_bp: 10000 })],
+    ["thinning_present_at_10000", attVariant({ thinning_automation_rate_bp: 10000 })],
+    ["holdout_present_at_10000", attVariant({ holdout_budget_bp: 10000 })],
+    ["experiment_id_bad_grammar", attVariant({ holdout_experiment_id: "hold dispute" })],
+    ["unit_digest_bare", attVariant({ unit_digest: "ab".repeat(32) })],
     ["rate_as_string", ok.replace('"challenger_rate_bp":500', '"challenger_rate_bp":"500"')],
     ["rate_as_float", ok.replace('"challenger_rate_bp":500', '"challenger_rate_bp":500.0')],
   ];
