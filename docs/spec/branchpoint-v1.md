@@ -1,6 +1,7 @@
 # `branchpoint.v1` — normative specification
 
-Status: **§1–§7 contract; §8–§10 SDK wires; §11 lifecycle-owned exploration (decision-api assigner).** It changes only by a PR to this repo that regenerates the vectors and
+Status: **§1–§7 contract; §8–§10 SDK wires; §11 lifecycle-owned exploration (decision-api assigner); §12 standing
+allocation (champion, challenger, holdout, thinning; actuator-neutral).** It changes only by a PR to this repo that regenerates the vectors and
 updates their pinned sha256s in `contract/golden-manifest.json`.
 
 It is designed to sit alongside Seam's published experiment shape, its sealed Allocation trailer and `bp2` bucket, and
@@ -36,6 +37,9 @@ Every hash and signature input starts with a distinct domain, so nothing verifie
 | `seam.branchpoint.sdk-doc.v1\n` | **retired** (the v1 document, which bound no env; no SDK from 0.2.0 verifies it, 0.1.x readers still do, and it is never reused) |
 | `seam.branchpoint.upload-batch.v1\n` | **upload batch** signature (§9, R9.2) |
 | `seam.gate.point.v1\n` | **reserved Gate point id** (SHA-256 preimage prefix, §11.2; a public mapping, no key) |
+| `bp2\n` | **standing allocation draw** (§12.4): the runtime's and decision-api's bp2 bucket, reused, not new |
+| `seam.branchpoint.standing-unit.v1\n` | **standing allocation `unit_digest`** (§12.7; SHA-256 preimage prefix) |
+| `seam.branchpoint.standing-allocation.v1\n` | **standing allocation `allocation_digest`** (§12.7; SHA-256 preimage prefix) |
 
 ## 3. Experiment evaluation
 
@@ -640,5 +644,252 @@ The lifecycle draw is the runtime's **bp2** formula over the assignment unit, wi
 hub's `branchpoint_bp2_bucket` group, produced by the runtime and extended for decision-api and decision-cert, plus
 decision-api's `explore_draw_vectors` for the lifecycle additions (salt derivation, unit mapping; integration plan
 §4.6 matrix row `branchpoint_bp2_bucket`). Neither is vendored here: this contract carries only the projection, the
-point id (§11.2) and the reader rules. The `bpa1`/bp2 trap of `docs/mapping.md` (trap 2) applies: never compare a
+point id (§11.2) and the reader rules. §12 computes the same bp2 bucket over test salts for its own vectors, anchored
+to the hub's file. It never derives a salt. The `bpa1`/bp2 trap of `docs/mapping.md` (trap 2) applies: never compare a
 `bpa1` bucket with a bp2 one.
+
+## 12. Standing allocation: champion, challenger slice, standing holdout, thinning
+
+A certified **champion** decides a decision point. Beside it run at most one **challenger** slice, a standing
+**holdout** (the actuator's baseline instead of the champion), and **thinning** (the champion's automation kept on only
+part of the units). This section is that allocation as a primitive that no particular actuator owns. The **actuator** is
+the system that applies the served arm: it holds the salts, draws, serves and seals. Branchpoint defines the arms, the
+draw, the precedence, the input rules and what is sealed. It does not assign, store a salt or see a unit.
+
+For the decision lifecycle the actuator is **decision-api**. At decide time it serves champion, challenger slice,
+holdout or thinning from the parameters of `decision-api-config.v3` (seam-control-plane
+`docs/specs/decision-api-config.v3.md` § Serving, integration plan r10.1 §6.1 Certified row). This primitive does not
+depend on Changeset (owner, 2026-12-04; `DECISIONS.md` L5-holdout). decision-api must be implementable from this
+section and `contract/golden/branchpoint/standing_allocation_golden.json` alone, so nothing here needs a Branchpoint
+library.
+
+### 12.1 Arms
+
+A closed set. One name per arm across the system:
+
+| Arm | Selected by | What the actuator serves (decision-api) |
+|---|---|---|
+| `challenger` | the challenger slot | the challenger under its own pre-registration (decision-cert v1.7 §1.2: its option binds where it automates, the interim rule decides otherwise) |
+| `holdout` | the holdout slot | the baseline: the interim rule, sealed as holdout |
+| `thinned` | the thinning slot | the baseline: the interim rule (an exposure step, not part of the holdout measurement) |
+| `champion` | no slot | the champion's automation under the certificate in force |
+
+`holdout` and `thinned` serve the same baseline. They are kept apart because they mean different things: the holdout
+measures the champion's lift over the baseline; thinning limits exposure.
+
+### 12.2 Slots and parameters
+
+Three slots, always in this order (the **precedence**). Each slot is either absent or a 2-arm bp2 split under **its own
+experiment id and its own salt**:
+
+| Slot | Rate member | Range when present | Selects its arm when | Absent value in the attestation | decision-api-config.v3 source |
+|---|---|---|---|---|---|
+| `challenger` | `rate_bp` | `0..=9999` | `rate_bp > 0` and `bucket < rate_bp` | id `""`, rate `0` | `challenger.experiment`, `challenger.rate_bp` (both `null`, a pure shadow: absent) |
+| `holdout` | `budget_bp` | `1..=9999` | `bucket < budget_bp` | id `""`, budget `0` | `holdout.experiment`, `holdout.budget_bp` (`holdout: null`: absent) |
+| `thinning` | `automation_rate_bp` | `0..=9999` | `automation_rate_bp = 0`, or `bucket ≥ automation_rate_bp` | id `""`, rate `10000` | `automation.experiment`, `automation.rate_bp` (`rate_bp: 10000`: absent) |
+
+- **Experiment id.** `^[A-Za-z0-9._:-]{1,128}$` (the CP's decision `id` grammar, which v3's experiment ids, the
+  challenger's attempt ids and the CP-minted `hold:` and `thin:` ids all satisfy). The present slots' ids are distinct.
+- **Salt.** 32 bytes per present slot, derived for that slot's experiment id by the actuator (§12.9). Never an input
+  to anything but the bucket.
+- **Holdout fraction.** `budget_bp / 10000` of the units that reach the holdout slot, that is the units outside the
+  challenger slice. Its marginal share is `(10000 − c) · h / 10^8` (§12.8).
+- **Thinning is inverted** so that it matches v3: `automation_rate_bp` is the share automation *keeps*. A unit with
+  `bucket ≥ automation_rate_bp` is thinned. At `0` every unit that reaches it is thinned (no bucket is needed: `bucket ≥ 0`
+  always holds). At `10000` the slot is absent and names no experiment.
+- **A challenger at rate 0** (closed enrollment) draws nothing; its id stays in the attestation so its earlier units
+  still resolve.
+
+### 12.3 Allocation unit
+
+Every slot of one allocation draws over **one unit**: a non-empty string with a UTF-8 encoding (a lone surrogate is
+refused), used as its UTF-8 bytes as given (no normalisation; §1). The unit identifies what is randomised:
+
+- For decision-api it is the champion's pre-registered `exploration` unit (`unit`, `unit_source`, `unit_key_id`): the
+  decision id of the unit's first record, or the tenant-scoped business-event digest standing in for it
+  (decision-cert v1.6 §1.1, §1.7). For a ground-truth champion (no `exploration`) it is the decision id (v3 § Serving).
+  The unit is **caller-supplied**: it arrives with the Gate request.
+- **Re-roll is detected, not prevented.** The salt's secrecy (§12.9) makes a draw unpredictable, but a caller who sees
+  the served arm could resubmit a case under a new unit until it lands in a preferred arm. Every reader of §12
+  attestations (the holdout analysis, the actuator's monitoring) MUST apply v1.6 §1.1's one-case rule: records with the
+  same case digest are one case, the earliest record's sealed allocation stands, and each later unit of that case is a
+  **duplicate**, counted and reported but never analysed as a unit of its own. The challenger slice is a v1.7 attempt,
+  and its issuer already applies the rule.
+- **Producer rule.** One allocation is over one unit, so a producer MUST NOT configure a challenger whose
+  pre-registered unit triple (`unit`, `unit_source`, `unit_key_id`) differs from the champion's. v3 § Serving draws the
+  challenger slice over the challenger's own prereg unit, so the CP's challenger READY must check that the triples are
+  equal. A challenger that changes `unit_source`, or follows a unit-key rotation, therefore waits for a new champion.
+- The unit is never sealed raw. Only its digest is (§12.7). The digest binds the record to the unit; it is not a
+  secret. An actuator whose units are sensitive (a subject id, say) MUST pass a pseudonymous unit (a keyed digest), as
+  decision-api already does.
+
+### 12.4 The draw
+
+The bucket is the **bp2** bucket of the runtime, decision-api and decision-cert v1.6 §1.7, with no new hash and no new
+domain:
+
+```
+bucket(salt, experiment_id, unit) = u64be(HMAC-SHA256(salt, "bp2\n" || experiment_id || "\n" || unit)[0..8]) mod 10000
+```
+
+Comparisons are between integers and never against a floating-point product. For one unit the arm is the first match:
+
+```
+if challenger present and challenger.rate_bp > 0 and bucket(challenger) <  challenger.rate_bp:        arm = challenger
+elif holdout present                         and bucket(holdout)    <  holdout.budget_bp:              arm = holdout
+elif thinning present and (thinning.automation_rate_bp = 0 or bucket(thinning) >= thinning.automation_rate_bp):
+                                                                                                        arm = thinned
+else:                                                                                                   arm = champion
+```
+
+- Each slot's draw depends only on the unit, its own experiment id and its own salt, so slots are independent. The units
+  that reach a later slot are a uniformly random subset of those reaching an earlier one.
+- A slot after the first match is not drawn. Its bucket does not change the arm, and an actuator need not compute it.
+- The `bpa1` bucket of §3 is a different function (trap 2 of `docs/mapping.md`). Never compare a `bpa1` bucket with a
+  `bp2` one.
+
+### 12.5 When it applies
+
+The allocation applies to a decision the actuator would otherwise automate under a champion **in force**. For
+decision-api that is v3 § Serving step 3 (`control.state = active`, `state.certificate ≠ null`) **and** the
+certificate is still in force: it has not expired, its monitor has not tripped and its key is not revoked
+(decision-cert v1.7 §1.3). Expiry and a monitor trip leave the config unchanged, and decision-api observes them itself
+(v3 § Serving, slice closes the CP does not write).
+
+- **Paused or withdrawn:** nothing is drawn and no attestation is sealed (v3 step 1).
+- **Certified but not in force** (expired, tripped or revoked): nothing is drawn and no attestation is sealed. No
+  `champion`, `holdout` or `thinned` arm is served, because there is no champion to measure against.
+- **Uncertified:** the slots are ignored. The champion's own exploration draw (`state.experiment`, v3 step 2) and a §12
+  allocation never occur on one decision. How a `challenger` decision also carries its exploration mark (v1.7 §1.2)
+  is the actuator's answer format (L5-config-da), not this section.
+- The actuator applies the allocation before it acts. The arm it serves is the arm it seals (§12.7).
+
+### 12.6 Input rules
+
+An allocation input is `{config_digest, unit, challenger, holdout, thinning}`. Each slot is `null` (absent) or
+`{experiment_id, <rate member>, salt}`, with the salt given as 64 lowercase hex characters (`salt_hex`) in the vectors.
+The checks run **in this order**. The first failure refuses with `allocation_invalid` and names that field:
+
+1. `config_digest`: `^sha256:[0-9a-f]{64}$`;
+2. `unit`: a non-empty string with a UTF-8 encoding;
+3. for each slot in precedence order, if present: the slot is an object (field `<slot>`); its `experiment_id` is in
+   the grammar and differs from every earlier present slot's (`<slot>.experiment_id`); its rate member is an integer in
+   its range (`<slot>.<member>`; a boolean, string, `null` or float is not an integer); its salt is 32 bytes
+   (`<slot>.salt`).
+
+On a refusal nothing is drawn, no arm is served as drawn and no attestation is sealed. The actuator's own fail-closed
+path applies (for decision-api, a config that reaches this was already refused by its v3 reader; this check is the
+last net).
+
+### 12.7 The attestation: what the actuator seals
+
+The actuator seals this flat object with every decision it serves under §12, inside the same signed record or answer
+that carries the decision, before the decision is acted on. It is serialised with the JCS of §5 (a flat object, ASCII
+strings, integers in `0..2^53−1`, keys sorted), and it is the **receipt for the served arm**.
+
+| Key | Value |
+|---|---|
+| `arm` | `challenger`, `holdout`, `thinned` or `champion` |
+| `bucket_version` | `"bp2"` |
+| `challenger_experiment_id`, `challenger_rate_bp` | the challenger slot, or `""`, `0` |
+| `holdout_experiment_id`, `holdout_budget_bp` | the holdout slot, or `""`, `0` |
+| `thinning_experiment_id`, `thinning_automation_rate_bp` | the thinning slot, or `""`, `10000` |
+| `config_digest` | `sha256:` + hex SHA-256 of the served config document's bytes: the exact octets under its signer's detached signature, excluding the signing domain prefix, tenant and env, before any parse. For decision-api this is the `config.doc_sha256` its Gate answer already seals for the `decision-api-config.v3` document it served under |
+| `unit_digest` | `sha256:` + hex SHA-256(`"seam.branchpoint.standing-unit.v1\n"` ‖ unit) |
+
+```
+allocation_digest = "sha256:" || hex(SHA-256("seam.branchpoint.standing-allocation.v1\n" || JCS(attestation)))
+```
+
+- **Arm, unit, experiment ids, config.** These are the four things the actuator attests. With the slots' rates they
+  make the record self-describing: propensities follow from it without the config (§12.8).
+- **No salt, no bucket.** Neither is sealed. The draw is recomputed from the disclosed salt (§12.9).
+- **No tenant, env or point.** The actuator's signed record already binds them.
+- **The sealed arm is the served arm.** A decision served under another arm than the one sealed is an actuator error.
+  It is counted, never dropped: for the challenger this is decision-cert v1.7 §1.2's `not_executed` rule.
+- An actuator MAY seal only `allocation_digest` if it keeps the attestation beside the record. decision-api seals the
+  object (L5-config-da).
+- `config_digest` here takes the `sha256:` form of the actuator's records. §5's receipt `config_digest` is bare hex
+  over the SDK document. The name is the same, but the documents and forms differ.
+- **Versioning.** The attestation has no version member. "Exactly these ten keys" fails closed, and the record that
+  carries it is itself versioned. A future shape takes a new digest domain (`….standing-allocation.v2`) and a new
+  unit-digest domain if the unit rule changes.
+
+### 12.8 Verification and propensities
+
+A verifier reads a sealed attestation strictly. It refuses it as `allocation_invalid` (vectors `attestation_negatives`)
+unless:
+
+- the bytes are the canonical JCS of an object with exactly the ten keys, with no duplicates, no floats and no strings
+  for integers;
+- `arm` and `bucket_version` are in their sets, and both digests are in the `sha256:` form;
+- each slot is either absent with exactly its absent values, or present with an id in the grammar and a rate in range;
+- the present ids are distinct;
+- the arm is possible under the sealed rates: its marginal propensity (below) is not zero. A `challenger` arm at rate
+  0, a `holdout` or `thinned` arm whose slot is absent, and a `champion` arm at `automation_rate_bp = 0` are all
+  refused.
+
+With the record's unit, the verifier recomputes `unit_digest`. A verifier that holds the config document under
+`config_digest` checks that the six slot members equal that document's slots for the decision's domain (for v3:
+`challenger`, `holdout` and `automation`, mapped as in §12.2). Once a slot's salt is disclosed, it recomputes that
+slot's bucket, and the arm must follow from §12.4.
+
+**Propensities** follow from the sealed rates. They are derived, never sealed, and use integers only. With `c`, `h`, `a` the sealed
+`challenger_rate_bp`, `holdout_budget_bp` and `thinning_automation_rate_bp` (absent values included):
+
+| Arm | Conditional on reaching its deciding slot (bp) | Marginal (units of 10⁻¹²) |
+|---|---|---|
+| `challenger` | `c` | `c · 10^8` |
+| `holdout` | `h` | `(10000 − c) · h · 10^4` |
+| `thinned` | `10000 − a` | `(10000 − c) · (10000 − h) · (10000 − a)` |
+| `champion` | `a` | `(10000 − c) · (10000 − h) · a` |
+
+The four marginals of one configuration sum to exactly 10¹² and never exceed 2⁵³ − 1. The holdout comparison (champion
+lift over the baseline) compares `holdout` units with units that passed the holdout draw. Both sides are outside the
+challenger slice, so it is a randomised split at `h`, analysed by unit.
+
+### 12.9 Salts
+
+- Each slot's salt is derived per experiment id by the actuator, and two slots never share one. Branchpoint never
+  holds it. For decision-api it is derived like any experiment's (v1.6 §1.7, decision-api `explore_draw_vectors`;
+  v3 § Not frozen here). For another actuator, the derivation is the actuator's own.
+- The salt never appears in a config, an attestation, an SDK document, a runtime `experiments` section or the §11
+  projection (§11.4 applies to every §12 salt).
+- **Disclosure.** The challenger slot's salt is revealed with its attempt (v1.6 §1.7, v1.7; §11.5's rule). The holdout and
+  thinning slots are standing. Their salts are disclosed only for a **retired** experiment id: no unit draws under
+  that id again, and the id is never reused. To audit a standing slot, the producer rotates its id (a new
+  `hold:`/`thin:` id). The actuator reveals the retired salt only after a barrier like §11.5's: the rotation has been
+  applied by every replica in every cell, plus act-by and clock skew, so no draw under the old id can still be sealed.
+  Then it reveals under §11.5's other conditions (a `decision` unit, single-use, bound to the tenant, env and
+  experiment id, and audited).
+- **Rotation re-draws every unit.** A new id means a new salt and new buckets, so a business-event unit retried across
+  a rotation can change arm (the one-case rule of §12.3 keeps the earliest). A rate change under the same id does not
+  re-draw: `bucket < rate` is nested in the rate, so raising a holdout budget keeps every unit already held out, and
+  a ramp needs no rotation.
+
+### 12.10 Scope
+
+- §12 is never published in an SDK document (§8) or a runtime `experiments` section (§11.3's producer rule applies). It
+  has no SDK form. An SDK consumer gets the same effect from separate `split` and `holdout` experiments (§3), each with
+  its own §5 receipts.
+- There is no proto message. decision-api does not import the proto, and a message added later is additive.
+- No Changeset. The actuator is whoever applies the served arm. A future actuator implements this section and is
+  checked by the same vectors.
+
+### 12.11 Vectors
+
+`contract/golden/branchpoint/standing_allocation_golden.json`, generated byte-identically by both references:
+
+- `configs` holds named configurations, each with its rates, test salts and `config_digest`;
+- `cases` holds one per (configuration, unit), with each present slot's bucket, the draws, the arm, the attestation,
+  its JCS, `allocation_digest` and the derived propensities. In `draws`, `in` means the slot selected its arm; `out`
+  means the slot was reached and did not select it (a challenger at rate 0 included); `none` means the slot is absent
+  or not reached. `buckets` lists the bucket of every present slot, reached or not, as information. A rate-0 challenger
+  and a thinning slot at 0 do not need theirs (§12.2);
+- the `boundary_*` configurations set each slot's rate to the unit's bucket and to the bucket plus one;
+- `refusals` holds inputs with the field each must name;
+- `attestation_negatives` holds sealed bytes a verifier must refuse;
+- `hub_bp2_anchor` replays the hub's `branchpoint_bp2_bucket` golden: the challenger slot uses its salt and experiment
+  id, so `subj-a` lands in bucket 6314 in both files, and `edge-1870` and `edge-1081` land in buckets 0 and 9999.
+
+The file is produced here, and the hub pins it on its L5 train.

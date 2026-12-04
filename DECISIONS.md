@@ -345,3 +345,69 @@ not a contract change: the `cp_dispositions` golden and the reason table are unc
   it causes is emitted only after that lock is released (`_tell_revoked`); emitting under it deadlocks against a STALE
   listener that calls a route. The 304 path re-checks revocation after re-installing, like the 200 path.
 - Rollback floor: none (SDK-only; older published SDKs keep the old behaviour until upgraded).
+
+## L5-holdout: the standing holdout without Changeset; decision-api is the actuator (2026-12-04)
+Plan `plans/l5-holdout-standing-allocation.md`; spec §12; integration plan r10.1 §5.4, §6.1 (Certified row), §8 L5.
+One-way door (format): green CI and one Fable format review before merge.
+- **D-L5H-1: BP-13 no longer depends on Changeset; this supersedes D1's verdict, D7 and the D10/D1-amendment
+  actuator clause.** Owner ruling, 2026-12-04: "Branchpoint should work without Changeset. In decision-api we should
+  experiment using Branchpoint." Changeset is parked (2026-11-12). The history entries stay as written
+  (`docs/history/seam-experiments/DECISIONS.md` D1, D7, D10 and the D1 amendment "BP-13 = J4-d with Changeset as
+  actuator"; that directory is byte-identical and never edited). Their status changes as follows:
+  - D1's verdict B ("holdout waits for an actuator that reads the Allocation from the sealed record") becomes "the
+    actuator is whoever applies the served arm and seals it itself". The actuator need not read a runtime trailer.
+  - D7's Changeset actuator (terminal `HELD_OUT` route, worker recompute of a single-target unit digest) is withdrawn.
+    Of its rules, only "the sealed unit binds the record" carries over (now `unit_digest`, §12.7). "A caller-supplied
+    unit only with a verifying actuator" does not: decision-api's unit is caller-supplied, so re-roll is handled by
+    detection (D-L5H-8), not prevention.
+  - D8 (default unit = the admitted subject; `decision_id` an opt-in) still governs runtime-assigned experiments. §12,
+    like §11.1, uses the `decision` unit: a subject-keyed salt is never revealed, so v1.6 certifies only `decision`
+    units (v1.6 §1.7), and the standing slots follow the champion's pre-registered unit (v3 § Serving).
+  - D10 item 1 (one bucket, `bp2`) stands, and §12 reuses it. Item 6's Changeset `GOV_KINDS` are untouched (they are
+    the CP's); nothing here needs them.
+- **D-L5H-2: the allocation is a fixed precedence of independent bp2 slots, not one partitioned bucket.** The CP's
+  `decision-api-config.v3` § Serving (seam-control-plane #1020, merged) already froze this: each slot draws under its
+  own experiment id and salt, first match wins (challenger, holdout, thinning, champion). One shared bucket cut into
+  intervals would give integer marginal propensities, but it would contradict the frozen v3 and tie every slot to one
+  salt and one reveal. With independent slots each standing slot can be rotated and revealed alone (§12.9), and the
+  holdout is a clean randomised split at `budget_bp` among the units outside the challenger slice. Marginal propensities
+  are exact integers in units of 10⁻¹² (§12.8), so no float is needed.
+- **D-L5H-3: thinning is in the primitive, as a fourth arm `thinned`.** v3 carries it (`automation.rate_bp`, r4
+  `automate_rate_bp`), and decision-api draws it after the holdout. Leaving it out would make §12 disagree with v3 on
+  what the actuator does. It is kept apart from `holdout`, although both serve the baseline: the holdout measures lift,
+  and thinning is an exposure step. Its comparison is inverted (`bucket ≥ automation_rate_bp` is thinned), exactly
+  as in v3, so the same units are thinned on both sides.
+- **D-L5H-4: the sealed form is a flat ten-key JCS attestation plus a domain-separated digest.** It reuses §5's JCS
+  domain (no booleans, no nesting, no floats), so both references and decision-api share one canonicaliser. Absent
+  slots take values outside each present range (`""`/`0`, `""`/`0`, `""`/`10000`), so the key set is fixed. Per-slot
+  draws, the bucket and the propensity are not sealed: they follow from the arm and the rates, and a derived field
+  would be one more thing a verifier must cross-check. `unit_digest` is unkeyed SHA-256 under its own domain. It
+  binds, it does not hide; an actuator with sensitive units passes a keyed pseudonym (decision-api already does).
+- **D-L5H-5: no SDK change, no proto message.** The brief allowed SDK support "if needed". It is not needed:
+  decision-api will not take a Python or TS dependency, and an SDK consumer already has `split` and `holdout`
+  experiments with §5 receipts. A proto message that nothing reads would be a second form to keep in step. Adding
+  either later is additive. The golden is produced here and pinned by the hub's L5 train (`PENDING_HUB_PIN` until the
+  re-vendor), because the re-phase addendum rules out single-vector hub pins.
+- **D-L5H-6: one unit per allocation (producer rule; reported to L5-config-cp).** v3 § Serving draws the challenger
+  slice over the challenger's own prereg unit, and thinning and the holdout over the champion's. If the two units
+  differ, one case can sit in the challenger slice under one unit and in the holdout under another, and "the units
+  reaching the holdout" is no longer a random subset of one population. §12.3 requires the triples (`unit`,
+  `unit_source`, `unit_key_id`) to be equal, which is a CP write-rule check at challenger READY. The alternative, a
+  per-slot `unit_digest`, would be a format change, so L5-config-cp must acknowledge this before the hub pin.
+- **D-L5H-7: standing salts are revealed only for a retired id.** A standing holdout has no attempt close. Revealing
+  its live salt would make every later draw under it predictable. §12.9 audits it by rotating the `hold:`/`thin:` id and
+  revealing the retired salt under §11.5's conditions. v3 leaves these salts unfrozen ("Not frozen here"), so this is
+  the Branchpoint side of that open item. It is reported to the L5-config units, not decided for them.
+- **D-L5H-8: re-roll is detected by the one-case rule (Fable format review, B2).** decision-api's unit comes with the
+  request, and the answer shows the arm, so draw time cannot stop a caller from resubmitting a held-out case under a
+  new decision id. §12.3 makes every reader of §12 attestations apply v1.6 §1.1's one-case rule: one case digest is
+  one case, the earliest sealed allocation stands, and later units are counted and reported as duplicates. The
+  challenger slice already has this through its v1.7 issuer. The standing slots have no issuer, so the rule is stated
+  for every reader.
+- **D-L5H-9: Fable format review (one, 2026-12-04): REVISE, all blocking findings applied.** B1: `config_digest` is
+  the document bytes without the signing prefix, tenant or env, so it equals decision-api's `config.doc_sha256`. B2:
+  D-L5H-8 above, plus D7's and D8's status corrected. B3: §12 applies only under a champion in force (v1.7 §1.3), and
+  the §11/§12 sentence is narrowed to the champion's own exploration draw. Non-blocking findings applied: the
+  `draws`/`buckets` vocabulary; units must have a UTF-8 encoding (Python and TS differed on a lone surrogate); deep
+  nesting is refused; the unit triple; the config cross-check; the barrier before a standing reveal and the
+  nested-ramp note; bucket 0 and 9999 cases; more attestation negatives; a versioning sentence.

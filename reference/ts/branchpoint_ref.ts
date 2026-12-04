@@ -140,6 +140,163 @@ export const gatePointId = (flow: string, env: string, domain: string): string =
 /** Tenants may not declare a point whose name starts with the reserved `gate-` prefix. */
 export const isReservedPoint = (name: string): boolean => name.startsWith(GATE_POINT_PREFIX);
 
+// --- standing allocation: champion, challenger slice, standing holdout, thinning (spec §12) --------------------
+const BP2_DOMAIN = utf8("bp2\n"); // the runtime's and decision-api's bp2 bucket (v1.6 §1.7); §12 adds no hash
+const BP2_VERSION = "bp2";
+export const STANDING_UNIT_DOMAIN = utf8("seam.branchpoint.standing-unit.v1\n");
+export const STANDING_ALLOCATION_DOMAIN = utf8("seam.branchpoint.standing-allocation.v1\n");
+const STANDING_SLOTS: [string, string][] = [["challenger", "rate_bp"], ["holdout", "budget_bp"], ["thinning", "automation_rate_bp"]];
+const STANDING_RATE_RANGE: Record<string, [number, number]> = { challenger: [0, 9999], holdout: [1, 9999], thinning: [0, 9999] };
+export const STANDING_ARMS = ["challenger", "holdout", "thinned", "champion"];
+const STANDING_ID_RE = /^[A-Za-z0-9._:-]{1,128}$/; // the CP's decision `id` grammar (v2/v3 experiment ids)
+const DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
+const ATTESTATION_KEYS = [
+  "arm", "bucket_version", "challenger_experiment_id", "challenger_rate_bp", "config_digest", "holdout_budget_bp",
+  "holdout_experiment_id", "thinning_automation_rate_bp", "thinning_experiment_id", "unit_digest",
+];
+
+/** `allocation_invalid`: an input outside its rule; nothing is drawn, served under §12, or sealed. */
+export class AllocationInvalid extends Error {
+  readonly field: string;
+  constructor(field: string) {
+    super(`allocation_invalid: ${field}`);
+    this.field = field;
+  }
+}
+
+/** `u64be(HMAC(salt, "bp2\n" || experiment_id || "\n" || unit)[0..8]) mod 10000`. */
+export function bp2Bucket(salt: Buffer, experimentId: string, unit: string): number {
+  const mac = hmac(salt, Buffer.concat([BP2_DOMAIN, utf8(experimentId), utf8("\n"), utf8(unit)]));
+  return Number(mac.readBigUInt64BE(0) % 10000n);
+}
+
+export const standingUnitDigest = (unit: string): string =>
+  "sha256:" + hex(sha256(Buffer.concat([STANDING_UNIT_DOMAIN, utf8(unit)])));
+
+const isInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && !Object.is(v, -0);
+const absent = (v: unknown): boolean => v === undefined || v === null;
+
+/** Spec §12 input rules, in order: config_digest, unit, then each slot in precedence order (its experiment_id, distinct
+ * from every earlier slot's; its rate member; its salt). Throws AllocationInvalid naming the first bad field. */
+export function standingCheck(inp: Record<string, unknown>): void {
+  if (!full(DIGEST_RE, get(inp, "config_digest"))) throw new AllocationInvalid("config_digest");
+  const unit = get(inp, "unit");
+  // a string with a UTF-8 encoding: a lone surrogate is refused (Buffer.from would hash U+FFFD for it)
+  if (typeof unit !== "string" || unit === "" || !unit.isWellFormed()) throw new AllocationInvalid("unit");
+  const seen: string[] = [];
+  for (const [slot, member] of STANDING_SLOTS) {
+    const s = get(inp, slot);
+    if (absent(s)) continue;
+    if (!isObj(s)) throw new AllocationInvalid(slot);
+    const eid = get(s, "experiment_id");
+    if (!full(STANDING_ID_RE, eid) || seen.includes(eid as string)) throw new AllocationInvalid(`${slot}.experiment_id`);
+    seen.push(eid as string);
+    const [lo, hi] = STANDING_RATE_RANGE[slot];
+    const r = get(s, member);
+    if (!(isInt(r) && lo <= r && r <= hi)) throw new AllocationInvalid(`${slot}.${member}`);
+    if (!full(HEX64, get(s, "salt_hex"))) throw new AllocationInvalid(`${slot}.salt`);
+  }
+}
+
+/** The served arm and each slot's draw (`in`, `out` or `none`), first match wins (spec §12). */
+export function standingDraws(inp: Record<string, any>): { arm: string; draws: Record<string, string> } {
+  const unit: string = inp.unit;
+  const draws: Record<string, string> = { challenger: "none", holdout: "none", thinning: "none" };
+  for (const [slot, member] of STANDING_SLOTS) {
+    const s = get(inp, slot) as Record<string, any> | null | undefined;
+    if (absent(s)) continue;
+    const r: number = s![member];
+    const b = (): number => bp2Bucket(unhex(s!.salt_hex), s!.experiment_id, unit);
+    // thinning is inverted: a unit with bucket >= automation_rate_bp is not automated; rate 0 draws nothing
+    const hit = slot === "thinning" ? r === 0 || b() >= r : r > 0 && b() < r;
+    draws[slot] = hit ? "in" : "out";
+    if (hit) return { arm: slot === "thinning" ? "thinned" : slot, draws };
+  }
+  return { arm: "champion", draws };
+}
+
+/** The 10-key flat object the actuator seals with the decision it serves (spec §12). */
+export function standingAttestation(inp: Record<string, any>, arm: string): Record<string, string | number> {
+  const ch = get(inp, "challenger") as any;
+  const ho = get(inp, "holdout") as any;
+  const th = get(inp, "thinning") as any;
+  return {
+    arm,
+    bucket_version: BP2_VERSION,
+    challenger_experiment_id: absent(ch) ? "" : ch.experiment_id,
+    challenger_rate_bp: absent(ch) ? 0 : ch.rate_bp,
+    config_digest: inp.config_digest,
+    holdout_budget_bp: absent(ho) ? 0 : ho.budget_bp,
+    holdout_experiment_id: absent(ho) ? "" : ho.experiment_id,
+    thinning_automation_rate_bp: absent(th) ? 10000 : th.automation_rate_bp,
+    thinning_experiment_id: absent(th) ? "" : th.experiment_id,
+    unit_digest: standingUnitDigest(inp.unit),
+  };
+}
+
+export const allocationDigest = (canonical: Buffer): string =>
+  "sha256:" + hex(sha256(Buffer.concat([STANDING_ALLOCATION_DOMAIN, canonical])));
+
+/** Derived, never sealed: the deciding draw's propensity given it was reached (bp), and the arm's marginal probability
+ * in units of 10^-12 (exact; the four arms of one configuration sum to 10^12, below 2^53). */
+export function standingPropensity(att: Record<string, unknown>): { conditional_bp: number; marginal_e12: number } {
+  const c = att.challenger_rate_bp as number;
+  const h = att.holdout_budget_bp as number;
+  const a = att.thinning_automation_rate_bp as number;
+  const conditional: Record<string, number> = { challenger: c, holdout: h, thinned: 10000 - a, champion: a };
+  const marginal: Record<string, number> = {
+    challenger: c * 1e8,
+    holdout: (10000 - c) * h * 1e4,
+    thinned: (10000 - c) * (10000 - h) * (10000 - a),
+    champion: (10000 - c) * (10000 - h) * a,
+  };
+  const arm = att.arm as string;
+  return { conditional_bp: conditional[arm], marginal_e12: marginal[arm] };
+}
+
+/** Check, draw, attest. Returns the served arm, the draws, the attestation, its JCS bytes and digest. */
+export function standingAllocate(inp: Record<string, any>): {
+  arm: string; draws: Record<string, string>; attestation: Record<string, string | number>; canonical: string; allocation_digest: string;
+} {
+  standingCheck(inp);
+  const { arm, draws } = standingDraws(inp);
+  const att = standingAttestation(inp, arm);
+  const canonical = jcs(att);
+  return { arm, draws, attestation: att, canonical: canonical.toString("ascii"), allocation_digest: allocationDigest(canonical) };
+}
+
+/** A verifier's read of a sealed attestation: canonical JCS, exactly the 10 keys, each inside its rule, and the arm
+ * consistent with the slots it names (an arm whose slot is absent or can never select is refused). */
+export function parseAttestation(canonical: Buffer): Record<string, string | number> {
+  let obj: Record<string, unknown>;
+  try {
+    const parsed = strictParse(canonical.toString("utf8"));
+    if (!isObj(parsed)) throw new AllocationInvalid("attestation");
+    obj = parsed;
+    const ks = Object.keys(obj).sort();
+    if (ks.length !== ATTESTATION_KEYS.length || ks.some((k, i) => k !== ATTESTATION_KEYS[i])) throw new AllocationInvalid("attestation");
+    if (!jcs(obj).equals(canonical)) throw new AllocationInvalid("attestation");
+  } catch (e) {
+    if (e instanceof AllocationInvalid) throw e;
+    throw new AllocationInvalid("attestation"); // JcsError, SyntaxError, duplicate keys
+  }
+  if (!STANDING_ARMS.includes(obj.arm as string) || obj.bucket_version !== BP2_VERSION) throw new AllocationInvalid("attestation");
+  if (!full(DIGEST_RE, obj.config_digest) || !full(DIGEST_RE, obj.unit_digest)) throw new AllocationInvalid("attestation");
+  for (const [slot, member] of STANDING_SLOTS) {
+    const eid = obj[`${slot}_experiment_id`];
+    const r = obj[`${slot}_${member}`];
+    const absentRate = slot === "thinning" ? 10000 : 0;
+    const [lo, hi] = STANDING_RATE_RANGE[slot];
+    const ok = isInt(r) && ((eid === "" && r === absentRate) || (full(STANDING_ID_RE, eid) && lo <= r && r <= hi));
+    if (!ok) throw new AllocationInvalid("attestation");
+  }
+  const ids = STANDING_SLOTS.map(([s]) => obj[`${s}_experiment_id`]).filter((e) => e !== "");
+  if (new Set(ids).size !== ids.length) throw new AllocationInvalid("attestation");
+  // e.g. arm challenger at rate 0, holdout with no holdout, thinned with no thinning
+  if (standingPropensity(obj).marginal_e12 === 0) throw new AllocationInvalid("attestation");
+  return obj as Record<string, string | number>;
+}
+
 export interface Arm {
   variant_id: string;
   weight_bp: number;
@@ -956,9 +1113,194 @@ function buildGatePoint(): unknown {
   };
 }
 
+// Standing allocation vectors (spec §12). The challenger slot reuses the hub's bp2 golden (seam
+// contract/golden/branchpoint-bp2/branchpoint_bucket_golden.json): its salt_e and experiment_id, so `subj-a` lands in
+// bucket 6314 there and here; HUB_BP2_ANCHOR replays three of its rows.
+const STANDING_SALT: Record<string, Buffer> = {
+  challenger: unhex("4dea7cc2f92db912951a9b38c1453cd31a9c016f357c15c987961849597f1429"),
+  holdout: range(0x20, 0x40),
+  thinning: range(0x40, 0x60),
+};
+const STANDING_IDS: Record<string, string> = {
+  challenger: "01JBP9000000000000000000AB",
+  holdout: "hold:dispute.triage-01",
+  thinning: "thin:dispute.triage-01",
+};
+const STANDING_CONFIG_DIGEST = "sha256:" + hex(sha256(utf8("branchpoint-golden-standing-config")));
+const HUB_BP2_ANCHOR: [string, number][] = [["subj-a", 6314], ["subj-b", 9126], ["dec:t-golden:s1", 4309], ["edge-1870", 0], ["edge-1081", 9999]];
+const STANDING_UNITS = [
+  "subj-a", "subj-b", "dec:t-golden:s1", "ünit-ß", hex(sha256(utf8("decision-unit-1"))),
+  "01JBQ0000000000000000000D1", "u-7", "u-8", "edge-1870", "edge-1081", // the last two: challenger bucket 0 and 9999
+];
+const memberOf = (slot: string): string => STANDING_SLOTS.find(([s]) => s === slot)![1];
+
+const standingSlot = (slot: string, rate: number): Record<string, unknown> =>
+  ({ experiment_id: STANDING_IDS[slot], [memberOf(slot)]: rate, salt_hex: hex(STANDING_SALT[slot]) });
+
+function standingConfig(c?: number, h?: number, a?: number): Record<string, unknown> {
+  return {
+    challenger: c === undefined ? null : standingSlot("challenger", c),
+    holdout: h === undefined ? null : standingSlot("holdout", h),
+    thinning: a === undefined ? null : standingSlot("thinning", a),
+  };
+}
+
+const STANDING_CONFIGS: [string, string, Record<string, unknown>][] = [
+  ["champion_only", "no slot: every unit is the champion's", standingConfig()],
+  ["challenger", "a 5% challenger slice", standingConfig(500)],
+  ["challenger_closed", "a challenger at rate 0 (enrollment closed): it draws nothing", standingConfig(0)],
+  ["holdout", "a 10% standing holdout", standingConfig(undefined, 1000)],
+  ["thinning", "automation kept on 90% of units", standingConfig(undefined, undefined, 9000)],
+  ["thinning_zero", "automation_rate_bp 0: every unit is thinned (the certificate stays in force)", standingConfig(undefined, undefined, 0)],
+  ["mixed", "every slot at a rate where each arm shows up", standingConfig(3000, 3000, 5000)],
+  ["bounds", "the extreme rates: challenger 9999, holdout 9999, automation 1", standingConfig(9999, 9999, 1)],
+  ["bounds_low", "the low rates: challenger 1, holdout 1, automation 9999", standingConfig(1, 1, 9999)],
+];
+
+const standingInput = (cfg: Record<string, unknown>, unit: string): Record<string, any> =>
+  ({ config_digest: STANDING_CONFIG_DIGEST, unit, ...cfg });
+
+function standingCase(name: string, cfg: Record<string, unknown>, unit: string): Record<string, unknown> {
+  const inp = standingInput(cfg, unit);
+  const out = standingAllocate(inp);
+  const buckets: Record<string, number | null> = {};
+  for (const [slot] of STANDING_SLOTS) buckets[slot] = inp[slot] === null ? null : bp2Bucket(STANDING_SALT[slot], STANDING_IDS[slot], unit);
+  return {
+    allocation_digest: out.allocation_digest, arm: out.arm, attestation: out.attestation, buckets, canonical: out.canonical,
+    config: name, draws: out.draws, propensity: standingPropensity(out.attestation), unit, unit_utf8_hex: hex(utf8(unit)),
+  };
+}
+
+/** For `subj-a`, each slot's rate at its bucket b and at b + 1: `bucket < rate` and `bucket >= rate` flip exactly there. */
+function standingBoundaryConfigs(): [string, string, Record<string, unknown>][] {
+  const out: [string, string, Record<string, unknown>][] = [];
+  for (const [slot] of STANDING_SLOTS) {
+    const b = bp2Bucket(STANDING_SALT[slot], STANDING_IDS[slot], "subj-a");
+    for (const [rate, side] of [[b, "rate = bucket"], [b + 1, "rate = bucket + 1"]] as [number, string][]) {
+      const cfg = slot === "challenger" ? standingConfig(rate) : slot === "holdout" ? standingConfig(undefined, rate) : standingConfig(undefined, undefined, rate);
+      out.push([`boundary_${slot}_${rate}`, `subj-a with ${slot} at ${side} (${b})`, cfg]);
+    }
+  }
+  return out;
+}
+
+function bad(over: Record<string, unknown>): Record<string, unknown> {
+  const inp: Record<string, any> = standingInput(standingConfig(500, 1000, 9000), "subj-a");
+  for (const [k, v] of Object.entries(over)) {
+    const dot = k.indexOf(".");
+    if (dot >= 0) inp[k.slice(0, dot)] = { ...inp[k.slice(0, dot)], [k.slice(dot + 1)]: v };
+    else inp[k] = v;
+  }
+  return inp;
+}
+
+const STANDING_REFUSALS: [string, Record<string, unknown>, string][] = [
+  ["config_digest_uppercase", bad({ config_digest: "sha256:" + "AB".repeat(32) }), "config_digest"],
+  ["config_digest_bare_hex", bad({ config_digest: "ab".repeat(32) }), "config_digest"],
+  ["unit_empty", bad({ unit: "" }), "unit"],
+  ["unit_not_string", bad({ unit: 7 }), "unit"],
+  ["challenger_not_object", bad({ challenger: [] }), "challenger"],
+  ["challenger_id_empty", bad({ "challenger.experiment_id": "" }), "challenger.experiment_id"],
+  ["challenger_id_space", bad({ "challenger.experiment_id": "exp 01" }), "challenger.experiment_id"],
+  ["challenger_id_129", bad({ "challenger.experiment_id": "e".repeat(129) }), "challenger.experiment_id"],
+  ["challenger_rate_10000", bad({ "challenger.rate_bp": 10000 }), "challenger.rate_bp"],
+  ["challenger_rate_negative", bad({ "challenger.rate_bp": -1 }), "challenger.rate_bp"],
+  ["challenger_rate_string", bad({ "challenger.rate_bp": "500" }), "challenger.rate_bp"],
+  ["challenger_rate_bool", bad({ "challenger.rate_bp": true }), "challenger.rate_bp"],
+  ["challenger_rate_null", bad({ "challenger.rate_bp": null }), "challenger.rate_bp"],
+  ["challenger_salt_short", bad({ "challenger.salt_hex": "00".repeat(31) }), "challenger.salt"],
+  ["challenger_salt_uppercase", bad({ "challenger.salt_hex": "AB".repeat(32) }), "challenger.salt"],
+  ["holdout_budget_0", bad({ "holdout.budget_bp": 0 }), "holdout.budget_bp"],
+  ["holdout_budget_10000", bad({ "holdout.budget_bp": 10000 }), "holdout.budget_bp"],
+  ["holdout_same_id_as_challenger", bad({ "holdout.experiment_id": STANDING_IDS.challenger }), "holdout.experiment_id"],
+  ["thinning_rate_10000", bad({ "thinning.automation_rate_bp": 10000 }), "thinning.automation_rate_bp"],
+  ["thinning_same_id_as_holdout", bad({ "thinning.experiment_id": STANDING_IDS.holdout }), "thinning.experiment_id"],
+  ["thinning_salt_null", bad({ "thinning.salt_hex": null }), "thinning.salt"],
+  ["first_bad_field_wins_digest", bad({ config_digest: "x", unit: "" }), "config_digest"],
+  ["first_bad_field_wins_unit", bad({ unit: "", "challenger.rate_bp": 10000 }), "unit"],
+  ["first_bad_field_wins_slot_order", bad({ "holdout.budget_bp": 0, "thinning.automation_rate_bp": 10000 }), "holdout.budget_bp"],
+  ["first_bad_member_wins_in_slot", bad({ "holdout.experiment_id": "", "holdout.budget_bp": 0 }), "holdout.experiment_id"],
+];
+
+function attVariant(over: Record<string, unknown> = {}): string {
+  const base: Record<string, unknown> = standingAttestation(standingInput(standingConfig(500, 1000, 9000), "subj-a"), "champion");
+  Object.assign(base, over);
+  for (const k of Object.keys(base)) if (base[k] === null) delete base[k];
+  return jcs(base).toString("ascii");
+}
+
+function standingAttestationNegatives(): Record<string, string>[] {
+  const ok = attVariant();
+  const rows: [string, string][] = [
+    ["not_canonical_spacing", ok.replace(",", ", ")],
+    ["not_canonical_order", '{"bucket_version":"bp2",' + ok.slice(1).replace(',"bucket_version":"bp2"', "")],
+    ["missing_member", attVariant({ unit_digest: null })],
+    ["extra_member", ok.slice(0, -1) + ',"zz":1}'],
+    ["duplicate_member", ok.slice(0, -1) + ',"arm":"champion"}'],
+    ["arm_unknown", attVariant({ arm: "explore" })],
+    ["bucket_version_bpa1", attVariant({ bucket_version: "bpa1" })],
+    ["config_digest_bare", attVariant({ config_digest: "ab".repeat(32) })],
+    ["challenger_arm_at_rate_0", attVariant({ arm: "challenger", challenger_rate_bp: 0 })],
+    ["holdout_arm_without_holdout", attVariant({ arm: "holdout", holdout_experiment_id: "", holdout_budget_bp: 0 })],
+    ["thinned_arm_without_thinning", attVariant({ arm: "thinned", thinning_experiment_id: "", thinning_automation_rate_bp: 10000 })],
+    ["champion_arm_at_automation_0", attVariant({ thinning_automation_rate_bp: 0 })],
+    ["absent_challenger_with_rate", attVariant({ challenger_experiment_id: "", challenger_rate_bp: 5 })],
+    ["absent_thinning_wrong_rate", attVariant({ thinning_experiment_id: "", thinning_automation_rate_bp: 9000 })],
+    ["holdout_budget_0_with_id", attVariant({ holdout_budget_bp: 0 })],
+    ["duplicate_experiment_ids", attVariant({ holdout_experiment_id: STANDING_IDS.challenger })],
+    ["challenger_present_at_10000", attVariant({ challenger_rate_bp: 10000 })],
+    ["thinning_present_at_10000", attVariant({ thinning_automation_rate_bp: 10000 })],
+    ["holdout_present_at_10000", attVariant({ holdout_budget_bp: 10000 })],
+    ["experiment_id_bad_grammar", attVariant({ holdout_experiment_id: "hold dispute" })],
+    ["unit_digest_bare", attVariant({ unit_digest: "ab".repeat(32) })],
+    ["rate_as_string", ok.replace('"challenger_rate_bp":500', '"challenger_rate_bp":"500"')],
+    ["rate_as_float", ok.replace('"challenger_rate_bp":500', '"challenger_rate_bp":500.0')],
+  ];
+  return rows.map(([name, canonical]) => ({ canonical, error: "allocation_invalid", name }));
+}
+
+function buildStandingAllocation(): unknown {
+  const cases = STANDING_CONFIGS.flatMap(([n, , cfg]) => STANDING_UNITS.map((u) => standingCase(n, cfg, u)));
+  const mixed = new Set(cases.filter((c) => c.config === "mixed").map((c) => c.arm));
+  if (mixed.size !== STANDING_ARMS.length) throw new Error("the mixed config must show every arm");
+  const bounds = standingBoundaryConfigs();
+  cases.push(...bounds.map(([n, , cfg]) => standingCase(n, cfg, "subj-a")));
+  const configs: Record<string, unknown> = {};
+  for (const [n, why, cfg] of [...STANDING_CONFIGS, ...bounds]) configs[n] = { config_digest: STANDING_CONFIG_DIGEST, why, ...cfg };
+  const rateMembers: Record<string, unknown> = {};
+  for (const [slot, member] of STANDING_SLOTS) {
+    const [min, max] = STANDING_RATE_RANGE[slot];
+    rateMembers[slot] = { absent: slot === "thinning" ? 10000 : 0, max, member, min };
+  }
+  return {
+    arms: STANDING_ARMS,
+    attestation_keys: ATTESTATION_KEYS,
+    attestation_negatives: standingAttestationNegatives(),
+    bucket_formula: 'bucket = u64be(HMAC-SHA256(salt, "bp2\\n" || experiment_id || "\\n" || unit)[0..8]) mod 10000',
+    bucket_msg_prefix: "bp2\n",
+    bucket_version: BP2_VERSION,
+    cases,
+    configs,
+    digest_domain: STANDING_ALLOCATION_DOMAIN.toString("utf8"),
+    grammars: { config_digest: "^sha256:[0-9a-f]{64}$", experiment_id: "^[A-Za-z0-9._:-]{1,128}$", salt_hex: "^[0-9a-f]{64}$" },
+    hub_bp2_anchor: {
+      experiment_id: STANDING_IDS.challenger,
+      salt_hex: hex(STANDING_SALT.challenger),
+      source: "seam contract/golden/branchpoint-bp2/branchpoint_bucket_golden.json (sha256 ffefd0efadeb6ed56b7fcaba19d11418bd5f462904c8a6767827548b96f9f438)",
+      units: HUB_BP2_ANCHOR.map(([unit, b]) => ({ bucket: b, unit })),
+    },
+    note: "a case's input is configs[case.config] plus case.unit; salts are TEST salts",
+    rate_members: rateMembers,
+    refusals: STANDING_REFUSALS.map(([name, input, field]) => ({ error: "allocation_invalid", field, input, name })),
+    slots: STANDING_SLOTS.map(([s]) => s),
+    unit_digest_domain: STANDING_UNIT_DOMAIN.toString("utf8"),
+  };
+}
+
 const BUILDERS: [string, () => unknown][] = [
   ["bpa1_golden.json", buildBpa1],
   ["gate_point_golden.json", buildGatePoint],
+  ["standing_allocation_golden.json", buildStandingAllocation],
   ["unit_tag_golden.json", buildUnitTag],
   ["workload_cert_golden.json", buildWorkloadCert],
   ["receipt_chain_golden.json", buildReceiptChain],
@@ -1111,6 +1453,47 @@ export function verifyCommitted(dir: string = GOLDEN_DIR): string[] {
     }
   }
   for (const r of gp.reserved_prefix) expect(isReservedPoint(r.name) === r.reserved, `gate_point reserved ${q(r.name)}`);
+
+  const sa = load("standing_allocation_golden.json");
+  expect(utf8(sa.bucket_msg_prefix).equals(BP2_DOMAIN), "standing bucket prefix");
+  expect(utf8(sa.digest_domain).equals(STANDING_ALLOCATION_DOMAIN), "standing digest domain");
+  expect(utf8(sa.unit_digest_domain).equals(STANDING_UNIT_DOMAIN), "standing unit digest domain");
+  for (const u of sa.hub_bp2_anchor.units) {
+    expect(bp2Bucket(unhex(sa.hub_bp2_anchor.salt_hex), sa.hub_bp2_anchor.experiment_id, u.unit) === u.bucket, `standing hub bp2 anchor ${q(u.unit)}`);
+  }
+  for (const c of sa.cases) {
+    const tag = `standing ${c.config}/${q(c.unit)}`;
+    const { why: _why, ...cfg } = sa.configs[c.config];
+    const inp = { ...cfg, unit: c.unit };
+    const out = standingAllocate(inp);
+    expect(unhex(c.unit_utf8_hex).equals(utf8(c.unit)), `${tag} unit bytes`);
+    expect(out.arm === c.arm && sameJson(out.draws, c.draws), `${tag} arm/draws`);
+    expect(sameJson(out.attestation, c.attestation) && out.canonical === c.canonical, `${tag} attestation`);
+    expect(out.allocation_digest === c.allocation_digest, `${tag} digest`);
+    expect(sameJson(standingPropensity(c.attestation), c.propensity), `${tag} propensity`);
+    expect(sameJson({ ...parseAttestation(utf8(c.canonical)) }, c.attestation), `${tag} parse`);
+    for (const [slot] of STANDING_SLOTS) {
+      const s = (inp as Record<string, any>)[slot];
+      const want = s === null ? null : bp2Bucket(unhex(s.salt_hex), s.experiment_id, c.unit);
+      expect(c.buckets[slot] === want, `${tag} bucket ${slot}`);
+    }
+  }
+  for (const r of sa.refusals) {
+    try {
+      standingAllocate(r.input);
+      errors.push(`standing refusal accepted: ${r.name}`);
+    } catch (e) {
+      expect(e instanceof AllocationInvalid && e.field === r.field, `standing refusal ${r.name}: got ${String(e)}`);
+    }
+  }
+  for (const n of sa.attestation_negatives) {
+    try {
+      parseAttestation(utf8(n.canonical));
+      errors.push(`standing attestation negative accepted: ${n.name}`);
+    } catch (e) {
+      expect(e instanceof AllocationInvalid, `standing attestation negative ${n.name}: got ${String(e)}`);
+    }
+  }
   return errors;
 }
 
