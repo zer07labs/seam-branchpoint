@@ -345,3 +345,51 @@ not a contract change: the `cp_dispositions` golden and the reason table are unc
   it causes is emitted only after that lock is released (`_tell_revoked`); emitting under it deadlocks against a STALE
   listener that calls a route. The 304 path re-checks revocation after re-installing, like the 200 path.
 - Rollback floor: none (SDK-only; older published SDKs keep the old behaviour until upgraded).
+
+## L5-holdout: the standing holdout without Changeset; decision-api is the actuator (2026-12-04)
+Plan `plans/l5-holdout-standing-allocation.md`; spec §12; integration plan r10.1 §5.4, §6.1 (Certified row), §8 L5.
+One-way door (format): green CI and one Fable format review before merge.
+- **D-L5H-1: BP-13 no longer depends on Changeset; this supersedes D1's verdict, D7 and the D10/D1-amendment
+  actuator clause.** Owner ruling, 2026-12-04: "Branchpoint should work without Changeset. In decision-api we should
+  experiment using Branchpoint." Changeset is parked (2026-11-12). The history entries stay as written
+  (`docs/history/seam-experiments/DECISIONS.md` D1, D7, D10 and the D1 amendment "BP-13 = J4-d with Changeset as
+  actuator"; that directory is byte-identical and never edited). Their status changes as follows:
+  - D1's verdict B ("holdout waits for an actuator that reads the Allocation from the sealed record") becomes "the
+    actuator is whoever applies the served arm and seals it itself". The actuator need not read a runtime trailer.
+  - D7's Changeset actuator (terminal `HELD_OUT` route, worker recompute of a single-target unit digest) is withdrawn.
+    Two of its rules stay, now as general requirements: the unit is fixed by the case and kept outside the caller's
+    choice, and the sealed unit binds the record (now `unit_digest`, §12.3, §12.7).
+  - D10 item 1 (one bucket, `bp2`) stands, and §12 reuses it. Item 6's Changeset `GOV_KINDS` are untouched (they are
+    the CP's); nothing here needs them.
+- **D-L5H-2: the allocation is a fixed precedence of independent bp2 slots, not one partitioned bucket.** The CP's
+  `decision-api-config.v3` § Serving (seam-control-plane #1020, merged) already froze this: each slot draws under its
+  own experiment id and salt, first match wins (challenger, holdout, thinning, champion). One shared bucket cut into
+  intervals would give integer marginal propensities, but it would contradict the frozen v3 and tie every slot to one
+  salt and one reveal. With independent slots each standing slot can be rotated and revealed alone (§12.9), and the
+  holdout is a clean randomised split at `budget_bp` among the units outside the challenger slice. Marginal propensities
+  are exact integers in units of 10⁻¹² (§12.8), so no float is needed.
+- **D-L5H-3: thinning is in the primitive, as a fourth arm `thinned`.** v3 carries it (`automation.rate_bp`, r4
+  `automate_rate_bp`), and decision-api draws it after the holdout. Leaving it out would make §12 disagree with v3 on
+  what the actuator does. It is kept apart from `holdout`, although both serve the baseline: the holdout measures lift,
+  and thinning is an exposure step. Its comparison is inverted (`bucket ≥ automation_rate_bp` is thinned), exactly
+  as in v3, so the same units are thinned on both sides.
+- **D-L5H-4: the sealed form is a flat ten-key JCS attestation plus a domain-separated digest.** It reuses §5's JCS
+  domain (no booleans, no nesting, no floats), so both references and decision-api share one canonicaliser. Absent
+  slots take values outside each present range (`""`/`0`, `""`/`0`, `""`/`10000`), so the key set is fixed. Per-slot
+  draws, the bucket and the propensity are not sealed: they follow from the arm and the rates, and a derived field
+  would be one more thing a verifier must cross-check. `unit_digest` is unkeyed SHA-256 under its own domain. It
+  binds, it does not hide; an actuator with sensitive units passes a keyed pseudonym (decision-api already does).
+- **D-L5H-5: no SDK change, no proto message.** The brief allowed SDK support "if needed". It is not needed:
+  decision-api will not take a Python or TS dependency, and an SDK consumer already has `split` and `holdout`
+  experiments with §5 receipts. A proto message that nothing reads would be a second form to keep in step. Adding
+  either later is additive. The golden is produced here and pinned by the hub's L5 train (`PENDING_HUB_PIN` until the
+  re-vendor), because the re-phase addendum rules out single-vector hub pins.
+- **D-L5H-6: one unit per allocation (producer rule; reported to L5-config-cp).** v3 § Serving draws the challenger
+  slice over the challenger's own prereg unit, and thinning and the holdout over the champion's. If the two units
+  differ, one case can sit in the challenger slice under one unit and in the holdout under another, and "the units
+  reaching the holdout" is no longer a random subset of one population. §12.3 requires the units to be equal, which is a
+  CP write-rule check at challenger READY.
+- **D-L5H-7: standing salts are revealed only for a retired id.** A standing holdout has no attempt close. Revealing
+  its live salt would make every later draw under it predictable. §12.9 audits it by rotating the `hold:`/`thin:` id and
+  revealing the retired salt under §11.5's conditions. v3 leaves these salts unfrozen ("Not frozen here"), so this is
+  the Branchpoint side of that open item. It is reported to the L5-config units, not decided for them.

@@ -22,7 +22,9 @@ import branchpoint_ref as bp  # noqa: E402
 
 GOLDEN = bp.GOLDEN_DIR
 # Produced here, not yet in the hub manifest (spec §11.2; the hub pins it, then a re-vendor removes it from this set).
-PENDING_HUB_PIN: set[str] = set()  # gate_point_golden.json: hub-pinned as branchpoint_gate_point (seam#320)
+# gate_point_golden.json: hub-pinned as branchpoint_gate_point (seam#320).
+# standing_allocation_golden.json (spec §12, L5-holdout): rides the L5 hub train.
+PENDING_HUB_PIN: set[str] = {"contract/golden/branchpoint/standing_allocation_golden.json"}
 
 
 def load(name: str) -> dict:
@@ -834,6 +836,127 @@ class GatePoint(unittest.TestCase):
             (d / "gate_point_golden.json").write_bytes(bp.dump(g))
             errs = bp.verify_committed(d)
             self.assertTrue(any("point_id" in e for e in errs), errs)
+
+
+class StandingAllocation(unittest.TestCase):
+    """Spec §12: champion, challenger slice, standing holdout and thinning over one unit, bp2 per slot."""
+
+    def setUp(self) -> None:
+        self.g = load("standing_allocation_golden.json")
+
+    def _input(self, c: dict) -> dict:
+        return {**{k: v for k, v in self.g["configs"][c["config"]].items() if k != "why"}, "unit": c["unit"]}
+
+    def test_buckets_are_bp2_recomputed_independently(self) -> None:
+        # stdlib HMAC here, not bp.bp2_bucket: the vectors are the hub's bp2 formula, nothing new
+        for c in self.g["cases"]:
+            inp = self._input(c)
+            for slot in ("challenger", "holdout", "thinning"):
+                s = inp[slot]
+                if s is None:
+                    self.assertIsNone(c["buckets"][slot])
+                    continue
+                msg = b"bp2\n" + s["experiment_id"].encode() + b"\n" + c["unit"].encode("utf-8")
+                mac = hmac.new(bytes.fromhex(s["salt_hex"]), msg, hashlib.sha256).digest()
+                self.assertEqual(int.from_bytes(mac[:8], "big") % 10000, c["buckets"][slot])
+
+    def test_hub_bp2_anchor(self) -> None:
+        a = self.g["hub_bp2_anchor"]
+        self.assertEqual(a["units"][0], {"bucket": 6314, "unit": "subj-a"})
+        for u in a["units"]:
+            self.assertEqual(bp.bp2_bucket(bytes.fromhex(a["salt_hex"]), a["experiment_id"], u["unit"]), u["bucket"])
+
+    def test_precedence_first_match_wins(self) -> None:
+        # the arm follows from the buckets alone, in the order challenger, holdout, thinning, champion
+        for c in self.g["cases"]:
+            inp, b = self._input(c), c["buckets"]
+            ch, ho, th = inp["challenger"], inp["holdout"], inp["thinning"]
+            if ch is not None and ch["rate_bp"] > 0 and b["challenger"] < ch["rate_bp"]:
+                want = "challenger"
+            elif ho is not None and b["holdout"] < ho["budget_bp"]:
+                want = "holdout"
+            elif th is not None and b["thinning"] >= th["automation_rate_bp"]:
+                want = "thinned"
+            else:
+                want = "champion"
+            self.assertEqual(c["arm"], want, (c["config"], c["unit"]))
+
+    def test_every_arm_and_every_draw_state_is_covered(self) -> None:
+        self.assertEqual({c["arm"] for c in self.g["cases"]}, set(bp.STANDING_ARMS))
+        self.assertEqual({c["arm"] for c in self.g["cases"] if c["config"] == "mixed"}, set(bp.STANDING_ARMS))
+        for slot in ("challenger", "holdout", "thinning"):
+            self.assertEqual({c["draws"][slot] for c in self.g["cases"]}, {"in", "out", "none"}, slot)
+
+    def test_boundaries_flip_at_the_integer_rate(self) -> None:
+        bounds = [c for c in self.g["cases"] if c["config"].startswith("boundary_")]
+        self.assertEqual(len(bounds), 6)
+        for c in bounds:
+            slot = c["config"].split("_")[1]
+            rate = int(c["config"].rsplit("_", 1)[1])
+            at_bucket = rate == c["buckets"][slot]
+            want = {"challenger": "champion" if at_bucket else "challenger",
+                    "holdout": "champion" if at_bucket else "holdout",
+                    "thinning": "thinned" if at_bucket else "champion"}[slot]
+            self.assertEqual(c["arm"], want, c["config"])
+
+    def test_attestation_is_the_flat_ten_key_jcs_and_digest(self) -> None:
+        for c in self.g["cases"]:
+            att = c["attestation"]
+            self.assertEqual(sorted(att), self.g["attestation_keys"])
+            self.assertEqual(c["canonical"], json.dumps(att, sort_keys=True, separators=(",", ":")))
+            self.assertEqual(att["unit_digest"], "sha256:" + hashlib.sha256(
+                b"seam.branchpoint.standing-unit.v1\n" + c["unit"].encode("utf-8")).hexdigest())
+            self.assertEqual(c["allocation_digest"], "sha256:" + hashlib.sha256(
+                b"seam.branchpoint.standing-allocation.v1\n" + c["canonical"].encode("ascii")).hexdigest())
+
+    def test_absent_slots_take_their_absent_values(self) -> None:
+        for c in self.g["cases"]:
+            inp, att = self._input(c), c["attestation"]
+            for slot, member in bp.STANDING_SLOTS:
+                if inp[slot] is None:
+                    self.assertEqual(att[f"{slot}_experiment_id"], "")
+                    self.assertEqual(att[f"{slot}_{member}"], self.g["rate_members"][slot]["absent"])
+
+    def test_marginal_propensities_sum_to_one(self) -> None:
+        for name, cfg in self.g["configs"].items():
+            inp = {**{k: v for k, v in cfg.items() if k != "why"}, "unit": "x"}
+            total = sum(bp.standing_propensity(bp.standing_attestation(inp, arm))["marginal_e12"]
+                        for arm in bp.STANDING_ARMS)
+            self.assertEqual(total, 10**12, name)
+
+    def test_refusals_name_the_first_bad_field(self) -> None:
+        fields = set()
+        for r in self.g["refusals"]:
+            with self.assertRaises(bp.AllocationInvalid) as cm:
+                bp.standing_allocate(r["input"])
+            self.assertEqual(cm.exception.field, r["field"], r["name"])
+            fields.add(r["field"])
+        self.assertTrue({"config_digest", "unit", "challenger.rate_bp", "holdout.budget_bp",
+                         "thinning.automation_rate_bp", "thinning.salt"} <= fields)
+
+    def test_attestation_negatives_are_refused(self) -> None:
+        for n in self.g["attestation_negatives"]:
+            with self.assertRaises(bp.AllocationInvalid, msg=n["name"]):
+                bp.parse_attestation(n["canonical"].encode())
+
+    def test_salts_never_enter_the_attestation(self) -> None:
+        salts = {s["salt_hex"] for cfg in self.g["configs"].values()
+                 for s in (cfg["challenger"], cfg["holdout"], cfg["thinning"]) if s}
+        for c in self.g["cases"]:
+            for salt in salts:
+                self.assertNotIn(salt, c["canonical"])
+
+    def test_verify_catches_a_tampered_arm(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            for p in GOLDEN.iterdir():
+                shutil.copy(p, d / p.name)
+            g = copy.deepcopy(self.g)
+            case = next(c for c in g["cases"] if c["arm"] == "holdout")
+            case["arm"] = "champion"
+            (d / "standing_allocation_golden.json").write_bytes(bp.dump(g))
+            errs = bp.verify_committed(d)
+            self.assertTrue(any("arm/draws" in e for e in errs), errs)
 
 
 if __name__ == "__main__":

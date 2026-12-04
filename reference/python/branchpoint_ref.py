@@ -124,6 +124,168 @@ def is_reserved_point(name: str) -> bool:
     return name.startswith(GATE_POINT_PREFIX)
 
 
+# --- standing allocation: champion, challenger slice, standing holdout, thinning (spec §12) ----------------------
+BP2_DOMAIN = b"bp2\n"  # the runtime's and decision-api's bp2 bucket (v1.6 §1.7); §12 adds no hash
+BP2_VERSION = "bp2"
+STANDING_UNIT_DOMAIN = b"seam.branchpoint.standing-unit.v1\n"
+STANDING_ALLOCATION_DOMAIN = b"seam.branchpoint.standing-allocation.v1\n"
+STANDING_SLOTS = (("challenger", "rate_bp"), ("holdout", "budget_bp"), ("thinning", "automation_rate_bp"))
+STANDING_RATE_RANGE = {"challenger": (0, 9999), "holdout": (1, 9999), "thinning": (0, 9999)}
+STANDING_ARMS = ("challenger", "holdout", "thinned", "champion")
+STANDING_ID_RE = re.compile(r"[A-Za-z0-9._:-]{1,128}")  # the CP's decision `id` grammar (v2/v3 experiment ids)
+DIGEST_RE = re.compile(r"sha256:[0-9a-f]{64}")
+ATTESTATION_KEYS = frozenset(
+    "arm bucket_version challenger_experiment_id challenger_rate_bp config_digest holdout_budget_bp "
+    "holdout_experiment_id thinning_automation_rate_bp thinning_experiment_id unit_digest".split()
+)
+
+
+class AllocationInvalid(ValueError):
+    """`allocation_invalid`: an input outside its rule; nothing is drawn, served under §12, or sealed."""
+
+    def __init__(self, field_name: str):
+        super().__init__(f"allocation_invalid: {field_name}")
+        self.field = field_name
+
+
+def bp2_bucket(salt: bytes, experiment_id: str, unit: str) -> int:
+    """`u64be(HMAC(salt, "bp2\\n" || experiment_id || "\\n" || unit)[0..8]) mod 10000`."""
+    mac = hmac.new(salt, BP2_DOMAIN + experiment_id.encode() + b"\n" + unit.encode("utf-8"), hashlib.sha256)
+    return int.from_bytes(mac.digest()[:8], "big") % 10000
+
+
+def standing_unit_digest(unit: str) -> str:
+    return "sha256:" + sha256(STANDING_UNIT_DOMAIN + unit.encode("utf-8")).hex()
+
+
+def _is_int(v: object) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def standing_check(inp: dict) -> None:
+    """Spec §12 input rules, in order: config_digest, unit, then each slot in precedence order (its experiment_id,
+    distinct from every earlier slot's; its rate member; its salt). Raises AllocationInvalid naming the first bad field."""
+    if not _full(DIGEST_RE, inp.get("config_digest")):
+        raise AllocationInvalid("config_digest")
+    unit = inp.get("unit")
+    if not isinstance(unit, str) or unit == "":
+        raise AllocationInvalid("unit")
+    seen: list[str] = []
+    for slot, member in STANDING_SLOTS:
+        s = inp.get(slot)
+        if s is None:
+            continue
+        if not isinstance(s, dict):
+            raise AllocationInvalid(slot)
+        eid = s.get("experiment_id")
+        if not _full(STANDING_ID_RE, eid) or eid in seen:
+            raise AllocationInvalid(f"{slot}.experiment_id")
+        seen.append(eid)
+        lo, hi = STANDING_RATE_RANGE[slot]
+        r = s.get(member)
+        if not (_is_int(r) and lo <= r <= hi):
+            raise AllocationInvalid(f"{slot}.{member}")
+        if not _full(HEX_RE[64], s.get("salt_hex")):
+            raise AllocationInvalid(f"{slot}.salt")
+
+
+def standing_draws(inp: dict) -> tuple[str, dict[str, str]]:
+    """The served arm and each slot's draw (`in`, `out` or `none`), first match wins (spec §12)."""
+    unit = inp["unit"]
+    draws = {slot: "none" for slot, _ in STANDING_SLOTS}
+    arm = "champion"
+    for slot, member in STANDING_SLOTS:
+        s = inp.get(slot)
+        if s is None:
+            continue
+        r, salt = s[member], bytes.fromhex(s["salt_hex"])
+        if slot == "thinning":  # inverted: a unit with bucket >= automation_rate_bp is not automated
+            hit = r == 0 or bp2_bucket(salt, s["experiment_id"], unit) >= r
+        else:  # rate 0 draws nothing (a closed challenger slice)
+            hit = r > 0 and bp2_bucket(salt, s["experiment_id"], unit) < r
+        draws[slot] = "in" if hit else "out"
+        if hit:
+            arm = "thinned" if slot == "thinning" else slot
+            break
+    return arm, draws
+
+
+def standing_attestation(inp: dict, arm: str) -> dict[str, object]:
+    """The 10-key flat object the actuator seals with the decision it serves (spec §12)."""
+    ch, ho, th = inp.get("challenger"), inp.get("holdout"), inp.get("thinning")
+    return {
+        "arm": arm,
+        "bucket_version": BP2_VERSION,
+        "challenger_experiment_id": ch["experiment_id"] if ch else "",
+        "challenger_rate_bp": ch["rate_bp"] if ch else 0,
+        "config_digest": inp["config_digest"],
+        "holdout_budget_bp": ho["budget_bp"] if ho else 0,
+        "holdout_experiment_id": ho["experiment_id"] if ho else "",
+        "thinning_automation_rate_bp": th["automation_rate_bp"] if th else 10000,
+        "thinning_experiment_id": th["experiment_id"] if th else "",
+        "unit_digest": standing_unit_digest(inp["unit"]),
+    }
+
+
+def allocation_digest(canonical: bytes) -> str:
+    return "sha256:" + sha256(STANDING_ALLOCATION_DOMAIN + canonical).hex()
+
+
+def standing_propensity(att: dict[str, object]) -> dict[str, int]:
+    """Derived, never sealed: the deciding draw's propensity given it was reached (bp), and the arm's marginal
+    probability in units of 10^-12 (exact; the four arms of one configuration sum to 10^12)."""
+    c, h, a = att["challenger_rate_bp"], att["holdout_budget_bp"], att["thinning_automation_rate_bp"]
+    assert _is_int(c) and _is_int(h) and _is_int(a)
+    arm = att["arm"]
+    conditional = {"challenger": c, "holdout": h, "thinned": 10000 - a, "champion": a}[arm]
+    marginal = {
+        "challenger": c * 10**8,
+        "holdout": (10000 - c) * h * 10**4,
+        "thinned": (10000 - c) * (10000 - h) * (10000 - a),
+        "champion": (10000 - c) * (10000 - h) * a,
+    }[arm]
+    return {"conditional_bp": conditional, "marginal_e12": marginal}
+
+
+def standing_allocate(inp: dict) -> dict[str, object]:
+    """Check, draw, attest. Returns the served arm, the draws, the attestation, its JCS bytes and digest."""
+    standing_check(inp)
+    arm, draws = standing_draws(inp)
+    att = standing_attestation(inp, arm)
+    canonical = jcs(att)
+    return {"arm": arm, "draws": draws, "attestation": att, "canonical": canonical.decode("ascii"),
+            "allocation_digest": allocation_digest(canonical)}
+
+
+def parse_attestation(canonical: bytes) -> dict[str, object]:
+    """A verifier's read of a sealed attestation: canonical JCS, exactly the 10 keys, each inside its rule, and the
+    arm consistent with the slots it names (an arm whose slot is absent or can never select is refused)."""
+    try:
+        obj = _strict_load(canonical)
+        if not isinstance(obj, dict) or set(obj) != ATTESTATION_KEYS or jcs(obj) != canonical:
+            raise AllocationInvalid("attestation")
+    except (ValueError, UnicodeDecodeError) as e:  # JcsError, JSON errors and duplicate keys are ValueErrors
+        raise AllocationInvalid("attestation") from e
+    if obj["arm"] not in STANDING_ARMS or obj["bucket_version"] != BP2_VERSION:
+        raise AllocationInvalid("attestation")
+    if not (_full(DIGEST_RE, obj["config_digest"]) and _full(DIGEST_RE, obj["unit_digest"])):
+        raise AllocationInvalid("attestation")
+    for slot, member in STANDING_SLOTS:
+        eid, r = obj[f"{slot}_experiment_id"], obj[f"{slot}_{member}"]
+        absent_rate = 10000 if slot == "thinning" else 0
+        lo, hi = STANDING_RATE_RANGE[slot]
+        ok = _is_int(r) and ((eid == "" and r == absent_rate) or (_full(STANDING_ID_RE, eid) and lo <= r <= hi))
+        if not ok:
+            raise AllocationInvalid("attestation")
+    ids = [obj[f"{s}_experiment_id"] for s, _ in STANDING_SLOTS if obj[f"{s}_experiment_id"] != ""]
+    if len(ids) != len(set(ids)):
+        raise AllocationInvalid("attestation")
+    p = standing_propensity(obj)
+    if p["marginal_e12"] == 0:  # e.g. arm challenger at rate 0, holdout with no holdout, thinned with no thinning
+        raise AllocationInvalid("attestation")
+    return obj
+
+
 @dataclass(frozen=True)
 class Arm:
     variant_id: str
@@ -868,9 +1030,190 @@ def build_gate_point() -> dict[str, object]:
     }
 
 
+# Standing allocation vectors (spec §12). The challenger slot reuses the hub's bp2 golden (seam
+# contract/golden/branchpoint-bp2/branchpoint_bucket_golden.json): its salt_e and experiment_id, so `subj-a` lands in
+# bucket 6314 there and here; HUB_BP2_ANCHOR replays three of its rows.
+STANDING_CHALLENGER_SALT = bytes.fromhex("4dea7cc2f92db912951a9b38c1453cd31a9c016f357c15c987961849597f1429")
+STANDING_HOLDOUT_SALT = bytes(range(0x20, 0x40))
+STANDING_THINNING_SALT = bytes(range(0x40, 0x60))
+STANDING_IDS = {"challenger": "01JBP9000000000000000000AB", "holdout": "hold:dispute.triage-01",
+                "thinning": "thin:dispute.triage-01"}
+STANDING_CONFIG_DIGEST = "sha256:" + sha256(b"branchpoint-golden-standing-config").hex()
+HUB_BP2_ANCHOR = [("subj-a", 6314), ("subj-b", 9126), ("dec:t-golden:s1", 4309)]
+STANDING_UNITS = [
+    "subj-a", "subj-b", "dec:t-golden:s1", "ünit-ß", sha256(b"decision-unit-1").hex(),
+    "01JBQ0000000000000000000D1", "u-7", "u-8",
+]
+_SALT_OF = {"challenger": STANDING_CHALLENGER_SALT, "holdout": STANDING_HOLDOUT_SALT,
+            "thinning": STANDING_THINNING_SALT}
+_MEMBER_OF = dict(STANDING_SLOTS)
+
+
+def _slot(slot: str, rate: int) -> dict[str, object]:
+    return {"experiment_id": STANDING_IDS[slot], _MEMBER_OF[slot]: rate, "salt_hex": _SALT_OF[slot].hex()}
+
+
+def _standing_config(c: int | None = None, h: int | None = None, a: int | None = None) -> dict[str, object]:
+    return {"challenger": None if c is None else _slot("challenger", c),
+            "holdout": None if h is None else _slot("holdout", h),
+            "thinning": None if a is None else _slot("thinning", a)}
+
+
+STANDING_CONFIGS = [  # (name, why, config)
+    ("champion_only", "no slot: every unit is the champion's", _standing_config()),
+    ("challenger", "a 5% challenger slice", _standing_config(c=500)),
+    ("challenger_closed", "a challenger at rate 0 (enrollment closed): it draws nothing", _standing_config(c=0)),
+    ("holdout", "a 10% standing holdout", _standing_config(h=1000)),
+    ("thinning", "automation kept on 90% of units", _standing_config(a=9000)),
+    ("thinning_zero", "automation_rate_bp 0: every unit is thinned (the certificate stays in force)",
+     _standing_config(a=0)),
+    ("mixed", "every slot at a rate where each arm shows up", _standing_config(c=3000, h=3000, a=5000)),
+    ("bounds", "the extreme rates: challenger 9999, holdout 9999, automation 1", _standing_config(c=9999, h=9999, a=1)),
+    ("bounds_low", "the low rates: challenger 1, holdout 1, automation 9999", _standing_config(c=1, h=1, a=9999)),
+]
+
+
+def _standing_input(cfg: dict, unit: str) -> dict[str, object]:
+    return {"config_digest": STANDING_CONFIG_DIGEST, "unit": unit, **cfg}
+
+
+def _standing_case(name: str, cfg: dict, unit: str) -> dict[str, object]:
+    inp = _standing_input(cfg, unit)
+    out = standing_allocate(inp)
+    buckets = {slot: (None if inp[slot] is None else
+                      bp2_bucket(_SALT_OF[slot], STANDING_IDS[slot], unit)) for slot, _ in STANDING_SLOTS}
+    return {"allocation_digest": out["allocation_digest"], "arm": out["arm"], "attestation": out["attestation"],
+            "buckets": buckets, "canonical": out["canonical"], "config": name, "draws": out["draws"],
+            "propensity": standing_propensity(out["attestation"]), "unit": unit,
+            "unit_utf8_hex": unit.encode("utf-8").hex()}
+
+
+def _standing_boundary_configs() -> list[tuple[str, str, dict]]:
+    """For `subj-a`, each slot's rate at its bucket b and at b + 1: `bucket < rate` and `bucket >= rate` flip exactly
+    there (integers, never a float product)."""
+    out = []
+    for slot, _ in STANDING_SLOTS:
+        b = bp2_bucket(_SALT_OF[slot], STANDING_IDS[slot], "subj-a")
+        kw = {"challenger": "c", "holdout": "h", "thinning": "a"}[slot]
+        for rate, side in ((b, "rate = bucket"), (b + 1, "rate = bucket + 1")):
+            out.append((f"boundary_{slot}_{rate}", f"subj-a with {slot} at {side} ({b})", _standing_config(**{kw: rate})))
+    return out
+
+
+def _bad(**over: object) -> dict[str, object]:
+    inp = _standing_input(_standing_config(c=500, h=1000, a=9000), "subj-a")
+    for k, v in over.items():
+        if "." in k:
+            slot, member = k.split(".", 1)
+            inp[slot] = {**inp[slot], member: v}  # type: ignore[dict-item]
+        else:
+            inp[k] = v
+    return inp
+
+
+STANDING_REFUSALS = [  # (name, input, field)
+    ("config_digest_uppercase", _bad(config_digest="sha256:" + "AB" * 32), "config_digest"),
+    ("config_digest_bare_hex", _bad(config_digest="ab" * 32), "config_digest"),
+    ("unit_empty", _bad(unit=""), "unit"),
+    ("unit_not_string", _bad(unit=7), "unit"),
+    ("challenger_not_object", _bad(challenger=[]), "challenger"),
+    ("challenger_id_empty", _bad(**{"challenger.experiment_id": ""}), "challenger.experiment_id"),
+    ("challenger_id_space", _bad(**{"challenger.experiment_id": "exp 01"}), "challenger.experiment_id"),
+    ("challenger_id_129", _bad(**{"challenger.experiment_id": "e" * 129}), "challenger.experiment_id"),
+    ("challenger_rate_10000", _bad(**{"challenger.rate_bp": 10000}), "challenger.rate_bp"),
+    ("challenger_rate_negative", _bad(**{"challenger.rate_bp": -1}), "challenger.rate_bp"),
+    ("challenger_rate_string", _bad(**{"challenger.rate_bp": "500"}), "challenger.rate_bp"),
+    ("challenger_rate_bool", _bad(**{"challenger.rate_bp": True}), "challenger.rate_bp"),
+    ("challenger_rate_null", _bad(**{"challenger.rate_bp": None}), "challenger.rate_bp"),
+    ("challenger_salt_short", _bad(**{"challenger.salt_hex": "00" * 31}), "challenger.salt"),
+    ("challenger_salt_uppercase", _bad(**{"challenger.salt_hex": "AB" * 32}), "challenger.salt"),
+    ("holdout_budget_0", _bad(**{"holdout.budget_bp": 0}), "holdout.budget_bp"),
+    ("holdout_budget_10000", _bad(**{"holdout.budget_bp": 10000}), "holdout.budget_bp"),
+    ("holdout_same_id_as_challenger", _bad(**{"holdout.experiment_id": STANDING_IDS["challenger"]}),
+     "holdout.experiment_id"),
+    ("thinning_rate_10000", _bad(**{"thinning.automation_rate_bp": 10000}), "thinning.automation_rate_bp"),
+    ("thinning_same_id_as_holdout", _bad(**{"thinning.experiment_id": STANDING_IDS["holdout"]}),
+     "thinning.experiment_id"),
+    ("thinning_salt_null", _bad(**{"thinning.salt_hex": None}), "thinning.salt"),
+    ("first_bad_field_wins_digest", _bad(config_digest="x", unit=""), "config_digest"),
+    ("first_bad_field_wins_unit", _bad(unit="", **{"challenger.rate_bp": 10000}), "unit"),
+    ("first_bad_field_wins_slot_order", _bad(**{"holdout.budget_bp": 0, "thinning.automation_rate_bp": 10000}),
+     "holdout.budget_bp"),
+    ("first_bad_member_wins_in_slot", _bad(**{"holdout.experiment_id": "", "holdout.budget_bp": 0}),
+     "holdout.experiment_id"),
+]
+
+
+def _att_variant(**over: object) -> str:
+    """A canonical-looking attestation with members changed; the verifier must refuse it."""
+    base = standing_attestation(_standing_input(_standing_config(c=500, h=1000, a=9000), "subj-a"), "champion")
+    base.update(over)
+    return jcs({k: v for k, v in base.items() if v is not None}).decode("ascii")
+
+
+def _standing_attestation_negatives() -> list[dict[str, str]]:
+    ok = _att_variant()
+    rows = [
+        ("not_canonical_spacing", ok.replace(",", ", ", 1)),
+        ("not_canonical_order", '{"bucket_version":"bp2",' + ok[1:].replace(',"bucket_version":"bp2"', "", 1)),
+        ("missing_member", _att_variant(unit_digest=None)),
+        ("extra_member", ok[:-1] + ',"zz":1}'),
+        ("duplicate_member", ok[:-1] + ',"arm":"champion"}'),
+        ("arm_unknown", _att_variant(arm="explore")),
+        ("bucket_version_bpa1", _att_variant(bucket_version="bpa1")),
+        ("config_digest_bare", _att_variant(config_digest="ab" * 32)),
+        ("challenger_arm_at_rate_0", _att_variant(arm="challenger", challenger_rate_bp=0)),
+        ("holdout_arm_without_holdout", _att_variant(arm="holdout", holdout_experiment_id="", holdout_budget_bp=0)),
+        ("thinned_arm_without_thinning",
+         _att_variant(arm="thinned", thinning_experiment_id="", thinning_automation_rate_bp=10000)),
+        ("champion_arm_at_automation_0", _att_variant(thinning_automation_rate_bp=0)),
+        ("absent_challenger_with_rate", _att_variant(challenger_experiment_id="", challenger_rate_bp=5)),
+        ("absent_thinning_wrong_rate", _att_variant(thinning_experiment_id="", thinning_automation_rate_bp=9000)),
+        ("holdout_budget_0_with_id", _att_variant(holdout_budget_bp=0)),
+        ("duplicate_experiment_ids", _att_variant(holdout_experiment_id=STANDING_IDS["challenger"])),
+        ("rate_as_string", ok.replace('"challenger_rate_bp":500', '"challenger_rate_bp":"500"')),
+        ("rate_as_float", ok.replace('"challenger_rate_bp":500', '"challenger_rate_bp":500.0')),
+    ]
+    return [{"canonical": c, "error": "allocation_invalid", "name": n} for n, c in rows]
+
+
+def build_standing_allocation() -> dict[str, object]:
+    cases = [_standing_case(n, cfg, u) for n, _, cfg in STANDING_CONFIGS for u in STANDING_UNITS]
+    arms_in_mixed = {c["arm"] for c in cases if c["config"] == "mixed"}
+    assert arms_in_mixed == set(STANDING_ARMS), arms_in_mixed  # the vector set shows every arm under one config
+    bounds = _standing_boundary_configs()
+    cases += [_standing_case(n, cfg, "subj-a") for n, _, cfg in bounds]
+    configs = {n: {"config_digest": STANDING_CONFIG_DIGEST, "why": w, **cfg} for n, w, cfg in STANDING_CONFIGS + bounds}
+    return {
+        "arms": list(STANDING_ARMS),
+        "attestation_keys": sorted(ATTESTATION_KEYS),
+        "attestation_negatives": _standing_attestation_negatives(),
+        "bucket_formula": 'bucket = u64be(HMAC-SHA256(salt, "bp2\\n" || experiment_id || "\\n" || unit)[0..8]) mod 10000',
+        "bucket_msg_prefix": BP2_DOMAIN.decode(),
+        "bucket_version": BP2_VERSION,
+        "cases": cases,
+        "configs": configs,
+        "digest_domain": STANDING_ALLOCATION_DOMAIN.decode(),
+        "grammars": {"config_digest": "^sha256:[0-9a-f]{64}$", "experiment_id": "^[A-Za-z0-9._:-]{1,128}$",
+                     "salt_hex": "^[0-9a-f]{64}$"},
+        "hub_bp2_anchor": {"experiment_id": STANDING_IDS["challenger"], "salt_hex": STANDING_CHALLENGER_SALT.hex(),
+                           "source": "seam contract/golden/branchpoint-bp2/branchpoint_bucket_golden.json "
+                                     "(sha256 ffefd0efadeb6ed56b7fcaba19d11418bd5f462904c8a6767827548b96f9f438)",
+                           "units": [{"bucket": b, "unit": u} for u, b in HUB_BP2_ANCHOR]},
+        "note": "a case's input is configs[case.config] plus case.unit; salts are TEST salts",
+        "rate_members": {slot: {"absent": 10000 if slot == "thinning" else 0, "max": STANDING_RATE_RANGE[slot][1],
+                                "member": m, "min": STANDING_RATE_RANGE[slot][0]} for slot, m in STANDING_SLOTS},
+        "refusals": [{"error": "allocation_invalid", "field": f, "input": i, "name": n}
+                     for n, i, f in STANDING_REFUSALS],
+        "slots": [slot for slot, _ in STANDING_SLOTS],
+        "unit_digest_domain": STANDING_UNIT_DOMAIN.decode(),
+    }
+
+
 BUILDERS = {
     "bpa1_golden.json": build_bpa1,
     "gate_point_golden.json": build_gate_point,
+    "standing_allocation_golden.json": build_standing_allocation,
     "unit_tag_golden.json": build_unit_tag,
     "workload_cert_golden.json": build_workload_cert,
     "receipt_chain_golden.json": build_receipt_chain,
@@ -996,6 +1339,42 @@ def verify_committed(directory: Path = GOLDEN_DIR) -> list[str]:
             expect(e.field == n["field"], f"gate_point negative field {n}: got {e.field}")
     for r in gp["reserved_prefix"]:
         expect(is_reserved_point(r["name"]) == r["reserved"], f"gate_point reserved {r['name']!r}")
+
+    sa = load("standing_allocation_golden.json")
+    expect(sa["bucket_msg_prefix"].encode() == BP2_DOMAIN, "standing bucket prefix")
+    expect(sa["digest_domain"].encode() == STANDING_ALLOCATION_DOMAIN, "standing digest domain")
+    expect(sa["unit_digest_domain"].encode() == STANDING_UNIT_DOMAIN, "standing unit digest domain")
+    anc = sa["hub_bp2_anchor"]
+    for u in anc["units"]:
+        got = bp2_bucket(bytes.fromhex(anc["salt_hex"]), anc["experiment_id"], u["unit"])
+        expect(got == u["bucket"], f"standing hub bp2 anchor {u['unit']!r}")
+    for c in sa["cases"]:
+        tag = f"standing {c['config']}/{c['unit']!r}"
+        cfg = {k: v for k, v in sa["configs"][c["config"]].items() if k != "why"}
+        inp = {**cfg, "unit": c["unit"]}
+        out = standing_allocate(inp)
+        expect(bytes.fromhex(c["unit_utf8_hex"]) == c["unit"].encode("utf-8"), f"{tag} unit bytes")
+        expect(out["arm"] == c["arm"] and out["draws"] == c["draws"], f"{tag} arm/draws")
+        expect(out["attestation"] == c["attestation"] and out["canonical"] == c["canonical"], f"{tag} attestation")
+        expect(out["allocation_digest"] == c["allocation_digest"], f"{tag} digest")
+        expect(standing_propensity(c["attestation"]) == c["propensity"], f"{tag} propensity")
+        expect(parse_attestation(c["canonical"].encode()) == c["attestation"], f"{tag} parse")
+        for slot, _ in STANDING_SLOTS:
+            s = inp[slot]
+            want = None if s is None else bp2_bucket(bytes.fromhex(s["salt_hex"]), s["experiment_id"], c["unit"])
+            expect(c["buckets"][slot] == want, f"{tag} bucket {slot}")
+    for r in sa["refusals"]:
+        try:
+            standing_allocate(r["input"])
+            errors.append(f"standing refusal accepted: {r['name']}")
+        except AllocationInvalid as e:
+            expect(e.field == r["field"], f"standing refusal {r['name']}: got {e.field}")
+    for n in sa["attestation_negatives"]:
+        try:
+            parse_attestation(n["canonical"].encode())
+            errors.append(f"standing attestation negative accepted: {n['name']}")
+        except AllocationInvalid:
+            pass
     return errors
 
 

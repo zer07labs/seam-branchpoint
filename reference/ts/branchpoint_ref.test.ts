@@ -13,7 +13,9 @@ import type { ExperimentDef } from "./branchpoint_ref.ts";
 
 const GOLDEN = bp.GOLDEN_DIR;
 // Produced here, not yet in the hub manifest (spec §11.2; the hub pins it, then a re-vendor removes it from this set).
-const PENDING_HUB_PIN = new Set<string>(); // gate_point_golden.json: hub-pinned as branchpoint_gate_point (seam#320)
+// gate_point_golden.json: hub-pinned as branchpoint_gate_point (seam#320).
+// standing_allocation_golden.json (spec §12, L5-holdout): rides the L5 hub train.
+const PENDING_HUB_PIN = new Set<string>(["contract/golden/branchpoint/standing_allocation_golden.json"]);
 const load = (name: string): any => JSON.parse(readFileSync(join(GOLDEN, name), "utf8"));
 const goldenNames = (): string[] => readdirSync(GOLDEN).sort();
 
@@ -47,7 +49,7 @@ const stateOf = (v: bp.Verifier): [number, number] => [v.receiptIds.size, v.hash
 describe("golden files", () => {
   test("committed bytes match render()", () => {
     const files = bp.render();
-    assert.equal(files.size, 7);
+    assert.equal(files.size, 8);
     for (const [name, data] of files) assert.ok(readFileSync(join(GOLDEN, name)).equals(data), name);
   });
 
@@ -529,7 +531,7 @@ describe("sdk golden group", () => {
     for (const [sha, p] of pinned) {
       assert.equal(createHash("sha256").update(readFileSync(join(bp.REPO, p))).digest("hex"), sha, p);
     }
-    assert.equal(bp.render().size, 7);
+    assert.equal(bp.render().size, 8);
   });
 });
 
@@ -895,6 +897,102 @@ describe("reserved Gate point id (spec §11.2)", () => {
       writeFileSync(join(d, "gate_point_golden.json"), bp.dump(t));
       const errs = bp.verifyCommitted(d);
       assert.ok(errs.some((e) => e.includes("point_id")), JSON.stringify(errs));
+    });
+  });
+});
+
+describe("standing allocation (spec §12)", () => {
+  const g = load("standing_allocation_golden.json");
+  const SLOTS = ["challenger", "holdout", "thinning"];
+  const input = (c: any): any => {
+    const { why: _w, ...cfg } = g.configs[c.config];
+    return { ...cfg, unit: c.unit };
+  };
+
+  test("buckets are bp2, recomputed independently", () => {
+    for (const c of g.cases) {
+      const inp = input(c);
+      for (const slot of SLOTS) {
+        const s = inp[slot];
+        if (s === null) {
+          assert.equal(c.buckets[slot], null);
+          continue;
+        }
+        const mac = createHmac("sha256", Buffer.from(s.salt_hex, "hex")).update(`bp2\n${s.experiment_id}\n${c.unit}`, "utf8").digest();
+        assert.equal(Number(mac.readBigUInt64BE(0) % 10000n), c.buckets[slot]);
+      }
+    }
+  });
+
+  test("hub bp2 anchor", () => {
+    const a = g.hub_bp2_anchor;
+    assert.deepEqual(a.units[0], { bucket: 6314, unit: "subj-a" });
+    for (const u of a.units) assert.equal(bp.bp2Bucket(Buffer.from(a.salt_hex, "hex"), a.experiment_id, u.unit), u.bucket);
+  });
+
+  test("precedence: first match wins", () => {
+    for (const c of g.cases) {
+      const inp = input(c);
+      const b = c.buckets;
+      let want = "champion";
+      if (inp.challenger && inp.challenger.rate_bp > 0 && b.challenger < inp.challenger.rate_bp) want = "challenger";
+      else if (inp.holdout && b.holdout < inp.holdout.budget_bp) want = "holdout";
+      else if (inp.thinning && b.thinning >= inp.thinning.automation_rate_bp) want = "thinned";
+      assert.equal(c.arm, want, `${c.config}/${c.unit}`);
+    }
+  });
+
+  test("every arm and every draw state is covered", () => {
+    assert.deepEqual(new Set(g.cases.map((c: any) => c.arm)), new Set(bp.STANDING_ARMS));
+    assert.deepEqual(new Set(g.cases.filter((c: any) => c.config === "mixed").map((c: any) => c.arm)), new Set(bp.STANDING_ARMS));
+    for (const slot of SLOTS) assert.deepEqual(new Set(g.cases.map((c: any) => c.draws[slot])), new Set(["in", "out", "none"]), slot);
+  });
+
+  test("attestation is the flat ten-key JCS and its digest", () => {
+    for (const c of g.cases) {
+      assert.deepEqual(Object.keys(c.attestation).sort(), g.attestation_keys);
+      assert.equal(bp.jcs(c.attestation).toString("ascii"), c.canonical);
+      const ud = createHash("sha256").update(Buffer.concat([Buffer.from("seam.branchpoint.standing-unit.v1\n"), Buffer.from(c.unit, "utf8")])).digest("hex");
+      assert.equal(c.attestation.unit_digest, `sha256:${ud}`);
+      const ad = createHash("sha256").update(Buffer.concat([Buffer.from("seam.branchpoint.standing-allocation.v1\n"), Buffer.from(c.canonical, "ascii")])).digest("hex");
+      assert.equal(c.allocation_digest, `sha256:${ad}`);
+    }
+  });
+
+  test("marginal propensities sum to one", () => {
+    for (const [name, cfg] of Object.entries<any>(g.configs)) {
+      const { why: _w, ...rest } = cfg;
+      const inp = { ...rest, unit: "x" };
+      const total = bp.STANDING_ARMS.reduce((t, arm) => t + bp.standingPropensity(bp.standingAttestation(inp, arm)).marginal_e12, 0);
+      assert.equal(total, 1e12, name);
+    }
+  });
+
+  test("refusals name the first bad field", () => {
+    for (const r of g.refusals) {
+      assert.throws(() => bp.standingAllocate(r.input), (e: unknown) => e instanceof bp.AllocationInvalid && e.field === r.field, r.name);
+    }
+  });
+
+  test("attestation negatives are refused", () => {
+    for (const n of g.attestation_negatives) {
+      assert.throws(() => bp.parseAttestation(Buffer.from(n.canonical, "utf8")), bp.AllocationInvalid, n.name);
+    }
+  });
+
+  test("salts never enter the attestation", () => {
+    const salts = new Set<string>();
+    for (const cfg of Object.values<any>(g.configs)) for (const slot of SLOTS) if (cfg[slot]) salts.add(cfg[slot].salt_hex);
+    for (const c of g.cases) for (const s of salts) assert.ok(!c.canonical.includes(s));
+  });
+
+  test("verify catches a tampered arm", () => {
+    withCopy((d) => {
+      const t = structuredClone(g);
+      t.cases.find((c: any) => c.arm === "holdout").arm = "champion";
+      writeFileSync(join(d, "standing_allocation_golden.json"), bp.dump(t));
+      const errs = bp.verifyCommitted(d);
+      assert.ok(errs.some((e) => e.includes("arm/draws")), JSON.stringify(errs));
     });
   });
 });

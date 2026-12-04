@@ -115,3 +115,7 @@ PR strategy: one PR (P1+P2); P3 is the release dispatch after merge. Risk: P1 co
   All three fixed, with a regression test per defect (each negative-controlled).
 - Local gate: all green except the Python real-clock perf tests, which fail at host load 40-65 on 14 CPUs (parallel wave
   units). The evaluate hot path is unchanged; the bound is not loosened; CI's perf run on its own runner decides.
+
+## L5-holdout (spec §12)
+- Standing allocation (champion, challenger slice, standing holdout, thinning) as an actuator-neutral bp2 primitive,
+  with no Changeset. Both references emit `standing_allocation_golden.json` byte-identically. The hub pins it on the L5 train.
