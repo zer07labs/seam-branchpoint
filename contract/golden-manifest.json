@@ -143,6 +143,16 @@
         ]
       },
       "source": "seam-branchpoint"
+    },
+    {
+      "name": "branchpoint_standing_allocation",
+      "sha256": "ec5c3477516034bc394114c8aab0d2080405b28b736469f816d16d18e87bbd25",
+      "copies": {
+        "seam-branchpoint": [
+          "contract/golden/branchpoint/standing_allocation_golden.json"
+        ]
+      },
+      "source": "seam-branchpoint"
     }
   ]
 }
