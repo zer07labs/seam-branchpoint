@@ -150,6 +150,9 @@
       "copies": {
         "seam-branchpoint": [
           "contract/golden/branchpoint/standing_allocation_golden.json"
+        ],
+        "decision-api": [
+          "server/tests/fixtures/bp_standing_allocation_golden.json"
         ]
       },
       "source": "seam-branchpoint"
