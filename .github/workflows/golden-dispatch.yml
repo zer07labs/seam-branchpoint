@@ -1,0 +1,128 @@
+name: golden-dispatch
+
+# Tell the seam hub to re-run its cross-repo golden byte-identity gate (Layer 2) after a merge here that
+# touches a golden-tracked file.
+#
+# WHY THIS EXISTS. This repo's own `golden-local` job (Layer 1) only checks our copies against the pin in
+# OUR vendored manifest. That is green by construction for the one divergence that matters most: a change
+# that updates a mirrored golden AND our vendored pin together. Locally consistent, globally diverged —
+# and invisible here. Only the hub's `cross` job compares our bytes to canonical. It is triggered by a
+# push to the hub, a daily cron, or this dispatch; without this dispatch a divergence introduced HERE
+# waits for the 06:17 cron, a detection window of up to ~24h. The hub has declared the
+# `repository_dispatch: [golden-gate]` trigger since it was created; nothing had ever sent it.
+#
+# This is a NOTIFIER, not a gate. It cannot block the merge that triggered it — the merge already
+# happened. It fails loud rather than skipping quietly, because a dispatch that silently stops firing
+# degrades back to cron-only detection with no signal that it did.
+
+on:
+  push:
+    branches: [main]
+  # Manual escape hatch, and the only way to exercise this end-to-end without inventing a golden change:
+  # a manual run has no `before` commit, so it takes the indeterminate-base path and dispatches
+  # unconditionally. Also useful in ops — "re-notify the hub now" after a bypassed or failed run.
+  workflow_dispatch: {}
+
+# The dispatch is sent with a short-lived org-bot App token (the hub App has `contents: write`, which is
+# what POST /dispatches requires). The workflow's own token needs nothing beyond reading this checkout.
+permissions:
+  contents: read
+
+concurrency:
+  group: golden-dispatch-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  notify-hub:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    steps:
+      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1.8.1
+
+      # `secrets` is not available in `if:`, so gate on a step output — same idiom as the hub workflow.
+      - name: Gate on the org bot App
+        id: gate
+        env:
+          APP_ID: ${{ secrets.SEAM_BOT_APP_ID }}
+        run: |
+          if [ -n "$APP_ID" ]; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=golden-dispatch::org bot App secrets unavailable (fork?) — not notifying the hub."
+          fi
+
+      # The watched path set is DERIVED FROM THE VENDORED MANIFEST, never hand-listed. A hand-maintained
+      # `on.paths` filter would silently stop covering a golden added under a new directory — and the
+      # failure mode of that drift is invisible (no dispatch, no error, just a slow gate again). Deriving
+      # it means the filter cannot fall behind the manifest it is filtering for.
+      - name: Did this push touch a golden-tracked path?
+        id: changed
+        if: steps.gate.outputs.ok == 'true'
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          watched=$(python3 - <<'PY'
+          import json
+          d = json.load(open("contract/golden-manifest.json"))
+          v = d["vendored"]["seam-branchpoint"]
+          paths = {v["manifest"], v["script"]}
+          for g in d["groups"]:
+              paths.update(g.get("copies", {}).get("seam-branchpoint", []))
+          print("\n".join(sorted(paths)))
+          PY
+          )
+          echo "watched paths ($(echo "$watched" | wc -l | tr -d ' ')):"
+          printf '  %s\n' "${watched//$'\n'/$'\n  '}"
+
+          # A first push, a force-push, or a pruned base leaves nothing to diff against. Fail TOWARD
+          # dispatching: a redundant hub run costs a minute, a missed one costs a day of blind spot.
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] \
+             || ! git fetch --no-tags --depth=1 origin "$BEFORE" >/dev/null 2>&1; then
+            echo "::notice title=golden-dispatch::cannot resolve the pre-push commit — dispatching unconditionally."
+            echo "dispatch=true" >> "$GITHUB_OUTPUT"
+            echo "reason=indeterminate-base" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          hits=$(comm -12 \
+            <(printf '%s\n' "$watched" | sort -u) \
+            <(git diff --name-only "$BEFORE" "$GITHUB_SHA" | sort -u))
+
+          if [ -n "$hits" ]; then
+            echo "golden-tracked paths changed:"
+            printf '  %s\n' "${hits//$'\n'/$'\n  '}"
+            echo "dispatch=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "reason<<EOF"
+              echo "$hits"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "no golden-tracked path in this push — the hub does not need to re-check."
+            echo "dispatch=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Mint a dispatch token from the org bot App
+        id: token
+        if: steps.changed.outputs.dispatch == 'true'
+        uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2.2.2
+        with:
+          app-id: ${{ secrets.SEAM_BOT_APP_ID }}
+          private-key: ${{ secrets.SEAM_BOT_PRIVATE_KEY }}
+          repositories: seam
+
+      - name: Ask the hub to re-run the cross-repo gate
+        if: steps.changed.outputs.dispatch == 'true'
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          OWNER: ${{ github.repository_owner }}
+          PATHS: ${{ steps.changed.outputs.reason }}
+        run: |
+          jq -n \
+            --arg repo "$GITHUB_REPOSITORY" \
+            --arg sha "$GITHUB_SHA" \
+            --arg run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --arg paths "$PATHS" \
+            '{event_type: "golden-gate", client_payload: {repo: $repo, sha: $sha, run: $run, paths: $paths}}' \
+            | gh api --method POST "/repos/$OWNER/seam/dispatches" --input -
+          echo "::notice title=golden-dispatch::asked $OWNER/seam to re-run golden-gate."
