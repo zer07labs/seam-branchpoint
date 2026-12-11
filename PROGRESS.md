@@ -83,7 +83,7 @@ PR strategy: one PR (brief: "One unit, one PR"); P1 commit first so the L1-D bar
 - Fable format review 2026-11-30T07:50:33Z — 1 BLOCKING fixed (rate_bp 0..=9999: decision-api signs 1..=9999). Taken pre-freeze from NON-BLOCKING: ExplorationArm removed, ProjectionState → LifecycleExplorationState, point-id golden adds trailing-newline negatives and a digit/hyphen env vector. Rest noted in the PR body.
 
 ## L1-R: old readers proven, then the 0.3.0 release (wave decision-lifecycle-2026-12, 2026-11-30)
-Plan: `plans/l1r-old-readers.md`. Branch `dl/l1r-readers`. One PR.
+Plan: `plans/archive/l1r-old-readers.md`. Branch `dl/l1r-readers`. One PR.
 Repo map:
 - `sdk/python/src/seam_branchpoint/{evaluate,document,chain,_fake,client}.py`, `openfeature/` — the reader; `_fake` ships in the wheel.
 - `sdk/ts/src/{evaluate,document,chain,fake,client}.ts`, `openfeature/` — the reader; `dist/fake.js` ships but is not in `exports`.
@@ -107,7 +107,7 @@ PR strategy: one PR (P1+P2); P3 is the release dispatch after merge. Risk: P1 co
   UNCONFIRMED assumptions → no reconcile. Next: ship (draft PR → CI → merge queue), then P3 release.
 
 ## M1: revoked SDK key is final (security-hardening W0, 2026-12-01)
-- Plan `plans/m1-revoked-key-final.md`, one phase. TS + Python: `credential_inactive` drops cache, certificate and
+- Plan `plans/archive/m1-revoked-key-final.md`, one phase. TS + Python: `credential_inactive` drops cache, certificate and
   the SDK key and stops every CP call; close drops the SDK key. Tests: `sdk/ts/test/client.test.ts` (M1 block),
   `sdk/python/tests/test_revocation.py`.
 - Verify round 1 (Opus): FAIL, Python only: a 304 could re-install the document after a concurrent revocation, and a
