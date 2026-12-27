@@ -26,9 +26,10 @@ later releases are not checked, and the verdict says so.
 |---|---|
 | Python or npm complete, the other missing | dispatch again with `target: npm` or `target: python` for the missing one |
 | both complete, a later step failed | dispatch again with `target: check`; it uploads nothing |
-| only the Python wheel, or only the Python source package | the version counts as existing and can't be completed: raise the version in the four places and release that |
+| only the Python wheel or only the Python source package, or a file that Cloudsmith marks as failed | the version counts as existing and can't be completed. Delete it on Cloudsmith, then raise the version in the four places and release that. Left there, it stops every later release at "Fetch the releases back" |
 
-If `main` has moved, a re-run is refused: dispatch a new run.
+If `main` has moved, a re-run is refused: dispatch a new run. If `sdk/` changed in between, don't add the missing half
+from the newer commit: raise the version and release both.
 
 Needs network (PyPI, npm), uv and Node >= 22.18. `old_readers.py` is not in the pre-push gate (a push must not depend on the
 registries) and not in per-PR CI (it doesn't depend on the diff); it runs by hand and after every release.

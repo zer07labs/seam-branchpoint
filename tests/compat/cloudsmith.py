@@ -166,7 +166,8 @@ def fetch(dest: Path, require: str, wait: int) -> None:
     for port, versions in found.items():
         for version, row in versions.items():
             if not ready(row):
-                raise CloudsmithError(f"{port} {version} is on Cloudsmith but can't be fetched")
+                raise CloudsmithError(f"{port} {version} is on Cloudsmith but can't be fetched: see "
+                                      "`When a release stops halfway` in tests/compat/README.md")
             blob, _ = get(row["cdn_url"])
             sha = hashlib.sha256(blob).hexdigest()
             if sha != row["checksum_sha256"]:

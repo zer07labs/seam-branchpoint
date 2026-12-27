@@ -432,6 +432,10 @@ def main() -> int:
         r3 = Run(a.workflow, cs3, proxy, tmp)
         check("a release whose sdist did not arrive is not accepted",
               not r3.dispatch("check") and "for: python sdist" in r3.last, r3.last[-800:])
+        half = row(*PY, "0.3.99", "seam_branchpoint-0.3.99.tar.gz")  # any other version after the last public one
+        r4 = Run(a.workflow, cloudsmith([half, *(x for x in cs.rows if x["version"] == version)]), proxy, tmp)
+        check("another version that never became complete stops the release, and the message says what to do",
+              not r4.dispatch("check") and "0.3.99 is on Cloudsmith but can't be fetched" in r4.last and "README" in r4.last, r4.last[-800:])
 
     print(f"\n{'PASS' if all(RESULTS) else 'FAIL'}: {sum(RESULTS)} of {len(RESULTS)} checks")
     return 0 if all(RESULTS) else 1
