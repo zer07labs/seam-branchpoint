@@ -46,10 +46,18 @@ def vcpu(job):
 
 def starts(job, event, result, output):
     """Would this job start? Only the operators ci.yml uses are known; anything else is an error here."""
-    cond = job.get("if")
-    if cond is None:
-        # Without an `if:`, a job starts only when everything it needs succeeded.
-        return not job.get("needs") or result == "success"
+    needs = job.get("needs") or []
+    needs = [needs] if isinstance(needs, str) else needs
+    if not set(needs) <= {"changes"}:
+        raise ValueError(f"needs not understood: {needs}")
+    cond = str(job.get("if", "true"))
+    # Without a status function in its `if:`, a job starts only when everything it needs succeeded.
+    if needs and result != "success" and not re.search(r"\b(?:cancelled|always|failure|success)\(\)", cond):
+        return False
+    if cond == "true":
+        return True
+    # A job that does not need `changes` sees nothing of it.
+    result, output = (result, output) if needs else ("", "")
     known = {"github.event_name": event, "needs.changes.result": result, "needs.changes.outputs.perf": output}
 
     def value(m):
@@ -153,6 +161,8 @@ def main():
             case("code renamed to a document runs everything", lambda s: s.git("mv", "sdk/x.py", "docs/x.md"), REQUIRED)
             case("a change of nothing runs everything", lambda s: None, REQUIRED)
 
+        other = Scratch(tmp).change(edits("docs/a.md"))
+        check("a queue checkout of another commit runs everything", other.run("merge_group", GITHUB_SHA="0" * 40) == ("success", "run"))
         s = Scratch(tmp).change(edits("docs/a.md"))
         for name, got in (
             ("a checkout that is not this pull request", s.run("pull_request", GITHUB_SHA="0" * 40)),
@@ -174,9 +184,22 @@ def main():
         left = {f for f in s.git("ls-files").split("\n") if (s.dir / f).exists()}
         check("hide-documents removes the documents and nothing else",
               r.returncode == 0 and left == {"docs/table.json", "sdk/x.py", "README.md"}, f"{left} {r.stderr}")
+        r = subprocess.run(hide, cwd=s.dir, env=env | {"GITHUB_ACTIONS": "true"}, capture_output=True)
+        check("hide-documents fails when a document is gone already", r.returncode != 0)
+        s = Scratch(tmp)
+        listing = s.dir / ".git" / "ci_changes.py"  # the filter with one document listed
+        text, n = re.subn(r"(?m)^READ_BY_PERF: .*$", 'READ_BY_PERF = frozenset({"docs/a.md"})', FILTER.read_text())
+        listing.write_text(text)
+        hide_listed = [sys.executable, str(listing), "hide-documents"]
+        r = subprocess.run(hide_listed, cwd=s.dir, env=env | {"GITHUB_ACTIONS": "true"}, capture_output=True)
+        check("hide-documents keeps a listed document", n == 1 and r.returncode == 0 and (s.dir / "docs/a.md").exists()
+              and not (s.dir / "docs/deep/er/b.md").exists())
+        s.git("rm", "-q", "-r", "--cached", "docs")
+        r = subprocess.run(hide, cwd=s.dir, env=env | {"GITHUB_ACTIONS": "true"}, capture_output=True, text=True)
+        check("hide-documents fails when there is nothing to hide", r.returncode != 0 and "proves nothing" in r.stderr, r.stderr)
 
     check("a listed document runs everything", ci_changes.decide(["docs/a.md"], {"docs/a.md"}) == "run")
-    tracked = set(subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split("\0"))
+    tracked = set(filter(None, subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.split("\0")))
     check("every listed document exists", ci_changes.READ_BY_PERF <= tracked, ci_changes.READ_BY_PERF - tracked)
 
     # ci.yml: only a clear `skip` skips, and a gated job proves that it reads no unlisted document.

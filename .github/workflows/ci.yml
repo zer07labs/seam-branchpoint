@@ -130,8 +130,8 @@ jobs:
   # Perf is split by language because the two SDKs want different hosts (measured on PR #6, bounds unchanged):
   # Python's evaluate thread and signing worker compete for cores, so it needs a bigger box: Blacksmith 2 vCPU
   # missed p99 (51.2 µs, PR #5), 4 vCPU was noisy (57.5 µs), GitHub ubuntu-24.04 was too slow per core (13.2k/s),
-  # 8 vCPU passed with headroom (p99 ~29.5 µs). TS is single-threaded and missed 20k/s on bigger hosts (4 vCPU 6.7k,
-  # 8 vCPU 16.9k) while every 2 vCPU run passed (~21k, zero drops), so it stays on 2 vCPU (issue filed).
+  # 8 vCPU passed with headroom (p99 ~29.5 µs). TS signs on libuv's threadpool since #7, so it uses the spare cores of
+  # the same 8 vCPU host.
   perf-python:
     name: perf gate (python)
     needs: [changes]

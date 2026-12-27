@@ -36,10 +36,12 @@ def git(*args):
 def changed_files(env):
     """Both sides of a rename are listed (--no-renames): code that becomes a document is still a change of code."""
     head = git("rev-parse", "HEAD").strip()
+    if head != env["GITHUB_SHA"]:
+        raise ValueError(f"the checkout is {head}, not the commit of this run")
     if env["GITHUB_EVENT_NAME"] == "pull_request":
         # The checkout is GitHub's merge of the pull request into its base, so the first parent is exactly that base.
         parents = git("rev-list", "--parents", "-n", "1", "HEAD").split()[1:]
-        if head != env["GITHUB_SHA"] or len(parents) != 2:
+        if len(parents) != 2:
             raise ValueError(f"{head} is not the merge commit of this pull request")
         base = parents[0]
     elif env["GITHUB_EVENT_NAME"] == "merge_group":
