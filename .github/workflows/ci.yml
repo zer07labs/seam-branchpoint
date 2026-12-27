@@ -1,4 +1,4 @@
-# The full gate, as two jobs: `contract gate` (buf lint/format/breaking, both reference implementations regenerate
+# The full gate, as two jobs: `contract gate` (no planning files, buf lint/format/breaking, both reference implementations regenerate
 # the golden vectors byte-identically and pass their tests, SHA256SUMS holds, the AS-2 SDK suites without the
 # wall-clock perf tests, cross-SDK conformance) on the smallest runner, and `perf gate (python)` on Blacksmith
 # 8 vCPU and `perf gate (ts)` on 2 vCPU (the real-clock perf tests, bounds unchanged: p99 < 50 µs and >= 20k attested
@@ -6,7 +6,7 @@
 #
 #   pull_request → runs (three jobs). Superseded pushes cancel.
 #   merge_group  → `changes` diffs the queue commit against merge_group.base_sha; the suite runs only when a
-#                  contract or SDK path changed, and FAILS CLOSED (any diff error, or a failed `changes`, runs it).
+#                  contract or SDK path changed or a planning file is present, and FAILS CLOSED (any diff error, or a failed `changes`, runs it).
 #                  No queue is configured today; this is ready for one. The suite jobs always report, so a
 #                  required check is never absent.
 #   push to main → nothing: the PR (or queue) already ran this tree.
@@ -46,7 +46,8 @@ jobs:
             echo "relevant=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           echo "$FILES"
-          if grep -qE '^(proto/|buf\.yaml$|buf\.lock$|reference/|contract/|sdk/|tests/|\.github/)' <<< "$FILES"; then
+          if grep -qE '^(proto/|buf\.yaml$|buf\.lock$|reference/|contract/|sdk/|tests/|\.github/)' <<< "$FILES" \
+             || ! python3 tests/repo/no_plan_files.py; then
             echo "relevant=true" >> "$GITHUB_OUTPUT"
           else
             echo "relevant=false" >> "$GITHUB_OUTPUT"
@@ -77,6 +78,10 @@ jobs:
           node-version: "22.18"
           cache: npm
           cache-dependency-path: sdk/ts/package-lock.json
+      - name: no planning files (plans, decision and progress logs)
+        run: |
+          python3 tests/repo/no_plan_files.py --self-test
+          python3 tests/repo/no_plan_files.py
       - name: buf lint + format
         run: |
           buf lint

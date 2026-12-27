@@ -5,16 +5,14 @@ experiments**: the SDK assigns variants locally (`bpa1` buckets over a CP-signed
 hash-chained receipts that the Seam collector verifies.
 
 The contract, golden vectors, SDK cores and OpenFeature providers (`sdk/python`, `sdk/ts`) are available;
-the current SDK release, **0.1.1**, is published on PyPI and npm.
-
-Design history (the former `seam-experiments` repo, byte-identical): [`docs/history/seam-experiments/`](docs/history/seam-experiments/README-MOVED.md).
+the current SDK release, **0.3.0**, is published on PyPI and npm.
 
 ## Names
 
 | Registry | Name | Status |
 |---|---|---|
-| PyPI | `seam-branchpoint` (import `seam_branchpoint`) | 0.1.1 published: SDK core and optional OpenFeature/OTel extras |
-| npm | `@zer07labs/seam-branchpoint` | 0.1.1 published: SDK core and OpenFeature/OTel integration |
+| PyPI | `seam-branchpoint` (import `seam_branchpoint`) | 0.3.0 published: SDK core and optional OpenFeature/OTel extras |
+| npm | `@zer07labs/seam-branchpoint` | 0.3.0 published: SDK core and OpenFeature/OTel integration |
 | Buf (BSR) | `buf.build/zer07labs/branchpoint` | module `branchpoint.v1` |
 
 The OpenFeature providers ship as `seam_branchpoint.openfeature` and `@zer07labs/seam-branchpoint/openfeature`.
@@ -26,7 +24,7 @@ The OpenFeature providers ship as `seam_branchpoint.openfeature` and `@zer07labs
 | 0.0.0 (placeholder) | none — reads no document |
 | 0.1.0 (Python and TypeScript) | `v = 1` |
 | 0.1.1 (Python and TypeScript) | `v = 1` |
-| next release, 0.3.0 (Python and TypeScript) | `v = 2` only (signed for one (tenant, env); `env` is a required client argument; `GET …/v2/branchpoint/sdk/document`). `v = 1` is retired and refused. Never assigns a lifecycle-owned entry (`assigner` `decision_api`, or the reserved `owner` member; spec §11.3). |
+| 0.3.0 (Python and TypeScript) | `v = 2` only (signed for one (tenant, env); `env` is a required client argument; `GET …/v2/branchpoint/sdk/document`). `v = 1` is retired and refused. Never assigns a lifecycle-owned entry (`assigner` `decision_api`, or the reserved `owner` member; spec §11.3). |
 
 Every release's notes repeat its row.
 
@@ -38,7 +36,6 @@ Every release's notes repeat its row.
 | [`proto/branchpoint/v1/branchpoint.proto`](proto/branchpoint/v1/branchpoint.proto) | typed schema (buf module) |
 | [`docs/mapping.md`](docs/mapping.md) | field map to `seam.event.v1` and the sealed Allocation trailer |
 | [`docs/erasure.md`](docs/erasure.md) | subject erasure: what Branchpoint holds; the evidence wait never defers an erasure |
-| [`docs/status.md`](docs/status.md) | live status of work items (supersedes the frozen history's `Status:` lines) |
 | [`contract/golden/branchpoint/`](contract/golden/branchpoint/) | golden vectors shared by every SDK and the collector |
 | `reference/python`, `reference/ts` | independent reference implementations that regenerate the vectors byte-identically |
 | [`contract/golden/branchpoint-sdk/`](contract/golden/branchpoint-sdk/) | golden vectors for the §8–§10 SDK wires |

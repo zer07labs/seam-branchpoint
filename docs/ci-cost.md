@@ -32,6 +32,7 @@ The cost rules for this repo's Actions, written during the initial CI-cost pass 
    `merge_group.base_sha`. The suite runs if any of these is true:
    - a contract or SDK path changed (`proto/`, `buf.yaml`, `buf.lock`, `reference/`, `contract/`, `sdk/`, `tests/`,
      `.github/`);
+   - the tree holds a planning file (`tests/repo/no_plan_files.py`), so the gate can refuse it;
    - the diff could not be computed;
    - the diff came back empty;
    - `changes` itself failed.
