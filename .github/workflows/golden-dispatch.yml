@@ -36,19 +36,17 @@ jobs:
   notify-hub:
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
-      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1.8.1
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      # `secrets` is not available in `if:`, so gate on a step output — same idiom as the hub workflow.
+      # The key must be there: without it nobody would tell the hub, so this fails, also on a push that has nothing to tell.
       - name: Gate on the org bot App
-        id: gate
         env:
           APP_ID: ${{ secrets.SEAM_BOT_APP_ID }}
+          KEY_IS_SET: ${{ secrets.SEAM_BOT_PRIVATE_KEY != '' }}
         run: |
-          if [ -n "$APP_ID" ]; then
-            echo "ok=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=golden-dispatch::org bot App secrets unavailable (fork?) — not notifying the hub."
+          if [ -z "$APP_ID" ] || [ "$KEY_IS_SET" != true ]; then
+            echo "::error title=golden-dispatch::SEAM_BOT_APP_ID or SEAM_BOT_PRIVATE_KEY is missing, so the hub cannot be told."
+            exit 1
           fi
 
       # The watched path set is DERIVED FROM THE VENDORED MANIFEST, never hand-listed. A hand-maintained
@@ -57,7 +55,6 @@ jobs:
       # it means the filter cannot fall behind the manifest it is filtering for.
       - name: Did this push touch a golden-tracked path?
         id: changed
-        if: steps.gate.outputs.ok == 'true'
         env:
           BEFORE: ${{ github.event.before }}
         run: |
@@ -110,6 +107,7 @@ jobs:
           app-id: ${{ secrets.SEAM_BOT_APP_ID }}
           private-key: ${{ secrets.SEAM_BOT_PRIVATE_KEY }}
           repositories: seam
+          permission-contents: write # the smallest right GitHub accepts for repository_dispatch
 
       - name: Ask the hub to re-run the cross-repo gate
         if: steps.changed.outputs.dispatch == 'true'
