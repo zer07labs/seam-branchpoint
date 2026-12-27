@@ -1,14 +1,14 @@
-# The full gate, as two jobs: `contract gate` (no planning files, buf lint/format/breaking, both reference implementations regenerate
+# The full gate, as three jobs: `contract gate` (no planning files, buf lint/format/breaking, both reference implementations regenerate
 # the golden vectors byte-identically and pass their tests, SHA256SUMS holds, the AS-2 SDK suites without the
 # wall-clock perf tests, cross-SDK conformance) on the smallest runner, and `perf gate (python)` on Blacksmith
-# 8 vCPU and `perf gate (ts)` on 2 vCPU (the real-clock perf tests, bounds unchanged: p99 < 50 µs and >= 20k attested
+# 8 vCPU, like `perf gate (ts)` (the real-clock perf tests, bounds unchanged: p99 < 50 µs and >= 20k attested
 # evals/s in both SDKs). All three are required checks on main (ruleset `main`). docs/ci-cost.md has the cost rules.
 #
-#   pull_request → runs (three jobs). Superseded pushes cancel.
-#   merge_group  → `changes` diffs the queue commit against merge_group.base_sha; the suite runs only when a
-#                  contract or SDK path changed or a planning file is present, and FAILS CLOSED (any diff error, or a failed `changes`, runs it).
-#                  No queue is configured today; this is ready for one. The suite jobs always report, so a
-#                  required check is never absent.
+#   pull_request → `contract gate` always. The two perf gates (8 vCPU) are skipped when only documents (docs/**/*.md)
+#                  changed: `changes` runs scripts/ci_changes.py, and anything it can't judge, or a failed `changes`,
+#                  runs them. A skipped job reports, so a required check is never absent. Superseded pushes cancel.
+#   merge_group  → the same, against merge_group.base_sha. No queue is configured today; this is ready for one.
+#   by hand      → everything.
 #   push to main → nothing: the PR (or queue) already ran this tree.
 name: ci
 
@@ -28,37 +28,24 @@ concurrency:
 
 jobs:
   changes:
-    name: changes (queue path filter)
-    if: github.event_name == 'merge_group'
+    name: changes (path filter)
+    if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 5
     outputs:
-      relevant: ${{ steps.f.outputs.relevant }}
+      perf: ${{ steps.f.outputs.perf }}
     steps:
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
+        with:
+          fetch-depth: 2 # the merge commit and its parents
       - id: f
         env:
-          BASE: ${{ github.event.merge_group.base_sha }}
-        run: |
-          if ! git fetch --no-tags --depth=1 origin "$BASE" >/dev/null 2>&1 \
-             || ! FILES=$(git diff --name-only "$BASE" HEAD) || [ -z "$FILES" ]; then
-            echo "::warning::could not diff the queue commit against its base — failing CLOSED (running the suite)"
-            echo "relevant=true" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          echo "$FILES"
-          if grep -qE '^(proto/|buf\.yaml$|buf\.lock$|reference/|contract/|sdk/|tests/|\.github/)' <<< "$FILES" \
-             || ! python3 tests/repo/no_plan_files.py; then
-            echo "relevant=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "relevant=false" >> "$GITHUB_OUTPUT"
-          fi
+          QUEUE_BASE: ${{ github.event.merge_group.base_sha }}
+        run: python3 scripts/ci_changes.py
 
+  # Never skipped: its tests may read any document, and it refuses planning files.
   contract:
     name: contract gate
-    needs: [changes]
-    if: >-
-      !cancelled()
-      && (github.event_name != 'merge_group' || needs.changes.result != 'success' || needs.changes.outputs.relevant != 'false')
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 20
     steps:
@@ -82,6 +69,8 @@ jobs:
         run: |
           python3 tests/repo/no_plan_files.py --self-test
           python3 tests/repo/no_plan_files.py
+      - name: path filter - what a docs-only change may skip
+        run: uv run --script scripts/test_ci_changes.py
       - name: buf lint + format
         run: |
           buf lint
@@ -148,11 +137,13 @@ jobs:
     needs: [changes]
     if: >-
       !cancelled()
-      && (github.event_name != 'merge_group' || needs.changes.result != 'success' || needs.changes.outputs.relevant != 'false')
+      && (needs.changes.result != 'success' || needs.changes.outputs.perf != 'skip')
     runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
+      - name: Hide the documents, so that a perf test that reads an unlisted one fails (scripts/ci_changes.py)
+        run: python3 scripts/ci_changes.py hide-documents
       - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
         with:
           enable-cache: true
@@ -170,11 +161,13 @@ jobs:
     needs: [changes]
     if: >-
       !cancelled()
-      && (github.event_name != 'merge_group' || needs.changes.result != 'success' || needs.changes.outputs.relevant != 'false')
+      && (needs.changes.result != 'success' || needs.changes.outputs.perf != 'skip')
     runs-on: blacksmith-8vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
+      - name: Hide the documents, so that a perf test that reads an unlisted one fails (scripts/ci_changes.py)
+        run: python3 scripts/ci_changes.py hide-documents
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.18"

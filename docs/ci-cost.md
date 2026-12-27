@@ -13,9 +13,10 @@ The cost rules for this repo's Actions, written during the initial CI-cost pass 
 
 | Workflow | Trigger | Jobs | Runner | Billed per run |
 |---|---|---|---|---|
-| `ci` | `pull_request` (opened, synchronize, reopened, ready_for_review) | 3 (`contract gate`, `perf gate (python)`, `perf gate (ts)`) | `blacksmith-2vcpu-ubuntu-2404`; both perf gates on `blacksmith-8vcpu-ubuntu-2404` | about 4 + 1 + 1 minutes, each 8-vCPU minute at 4× the 2-vCPU rate: about 12 2-vCPU-equivalent minutes (see the perf section below) |
-| `ci` | `merge_group` | `changes` plus `contract gate` and both perf jobs if a contract or SDK path changed | same | about 1 minute for docs only, about 5 otherwise |
-| `ci` | `workflow_dispatch` | 1 | same | about 4 minutes |
+| `ci` | `pull_request` (opened, synchronize, reopened, ready_for_review) | 4 (`changes`, `contract gate`, `perf gate (python)`, `perf gate (ts)`) | `blacksmith-2vcpu-ubuntu-2404`; both perf gates on `blacksmith-8vcpu-ubuntu-2404` | about 1 + 3 + 1 + 1 minutes, each 8-vCPU minute at 4× the 2-vCPU rate: about 12 2-vCPU-equivalent minutes (see the perf section below) |
+| `ci` | `pull_request` that changes only `docs/**/*.md` | 2 (`changes`, `contract gate`); the perf gates report as skipped | `blacksmith-2vcpu-ubuntu-2404` | about 4 minutes |
+| `ci` | `merge_group` | as for `pull_request` | same | same |
+| `ci` | `workflow_dispatch` | 3 (no filter) | same | about 11 2-vCPU-equivalent minutes |
 | `ci` | push to `main` | none | n/a | 0 (the PR or the queue already ran that tree) |
 | `release` | `workflow_dispatch` from `main` only | `guard`, `build`, `publish` (Cloudsmith, Python and/or npm), then `compat` (the old-reader check, `tests/compat/`) | Blacksmith 2-vCPU | not measured yet; four jobs, so at least 4 minutes, once per release |
 
@@ -28,18 +29,15 @@ The cost rules for this repo's Actions, written during the initial CI-cost pass 
    justifies the 4-vCPU label.
 3. **Concurrency with cancel-in-progress on PRs.** A new push to a PR cancels the run it supersedes. The group is
    keyed by event and ref, so queue runs and manual runs are never cancelled.
-4. **Merge-queue path filter that fails closed.** `changes` diffs the queue commit against
-   `merge_group.base_sha`. The suite runs if any of these is true:
-   - a contract or SDK path changed (`proto/`, `buf.yaml`, `buf.lock`, `reference/`, `contract/`, `sdk/`, `tests/`,
-     `.github/`);
-   - the tree holds a planning file (`tests/repo/no_plan_files.py`), so the gate can refuse it;
-   - the diff could not be computed;
-   - the diff came back empty;
-   - `changes` itself failed.
-
-   Only a successful diff touching nothing relevant skips the suite. In that case the `contract gate` check still
-   reports, as skipped, so a required check is never absent. There is no queue on this repo today; the filter costs
-   nothing until one is added.
+4. **A docs-only change starts no 8-vCPU job.** `changes` runs `scripts/ci_changes.py` on every pull request and queue
+   entry. It skips the two perf gates only if every changed file is a document (`docs/**/*.md`) that no perf gate reads.
+   Any other path, an empty list, or an error in the filter or in the job runs them.
+   - `contract gate` is never skipped: it takes about 2.5 minutes on the smallest runner, its tests may read any document,
+     and it refuses planning files.
+   - A document that a perf gate reads must be in `READ_BY_PERF` in the script (none is today). The perf gates delete
+     every unlisted document before they start, so a test that reads one fails in the pull request that adds the read.
+   - A skipped perf gate reports as skipped, which satisfies a required check.
+   - `scripts/test_ci_changes.py` tests the filter and its use in `ci.yml`, in `contract gate`.
 5. **No duplicate runs.** There is no `push` trigger, so a merge does not re-run the tree the PR already proved.
 6. **Local gate first.** The commands in `CLAUDE.md` are the full gate. Run them before pushing, and re-run CI
    only for an infrastructure failure, once.
@@ -88,5 +86,5 @@ stopped the merge. Two changes:
   - Cost: two 8-vCPU minutes per push.
 - **Ruleset `main` (repo settings, not in git).** It requires a pull request plus the `contract gate` and `perf gate (python)`
   checks, and `perf gate (ts)` again since #7 landed (it was advisory until then, owner option A), and it blocks deletion and force-push. It has no bypass actors, so `gh pr merge` refuses a red or pending
-  PR, and auto-merge (now enabled) waits for green. The suite jobs report on every run, skipped in a docs-only queue, so a
-  required check is never missing.
+  PR, and auto-merge (now enabled) waits for green. Every suite job reports on every run, the perf gates as skipped for a
+  docs-only change, so a required check is never missing.
