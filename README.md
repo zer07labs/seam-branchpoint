@@ -24,9 +24,11 @@ The OpenFeature providers ship as `seam_branchpoint.openfeature` and `@zer07labs
 | 0.3.1 and later | Seam's private package repository on Cloudsmith | the same |
 | 0.3.0 and earlier | PyPI | npmjs.org |
 
-Nothing after 0.3.0 is published on PyPI or npm. The Cloudsmith repository needs an access token, which you get from
-your Seam contact; it also serves the earlier releases. Take this package from that one place, so that a package of the
-same name elsewhere is never picked up.
+Nothing after 0.3.0 is published on PyPI or npm. The Cloudsmith repository is for Seam's own projects; everybody else
+uses 0.3.0 from the public registries, or builds from this source.
+
+For Seam's own projects: the repository also serves the earlier releases. Take this package from that one place, so
+that a package of the same name elsewhere is never picked up.
 
 **Python with uv**, in `pyproject.toml`. `explicit` means that only the packages named under `sources` come from there.
 The token goes in the environment as `UV_INDEX_SEAM_USERNAME=token` and `UV_INDEX_SEAM_PASSWORD`:
@@ -43,7 +45,7 @@ seam-branchpoint = { index = "seam" }
 
 **Python with pip** can't bind one package to one index. Use the Cloudsmith address as the only index
 (`--index-url`, never `--extra-index-url`); it passes the public dependencies through. The token goes in `~/.netrc`
-(`machine dl.cloudsmith.io login token password <your token>`):
+(`machine dl.cloudsmith.io login token password <token>`):
 
 ```sh
 pip install --index-url https://dl.cloudsmith.io/basic/zer07labs/internal/python/simple/ seam-branchpoint==0.3.1

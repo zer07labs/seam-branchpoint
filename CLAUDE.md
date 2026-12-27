@@ -28,7 +28,7 @@ actionlint
 Releases go to Cloudsmith only (`release.yml`, dispatched from main), never to PyPI or npm; 0.3.0 was the last one there.
 
 Old-reader check (needs PyPI and npm, so not in the gate above; `release.yml` runs it after every publish):
-`uv run --script tests/compat/old_readers.py` (every published reader + HEAD refuse `decision_api`; IP §4.4, L1-D),
+`uv run --script tests/compat/old_readers.py` (every release up to 0.3.0 + HEAD refuse `decision_api`; `--cloudsmith DIR` adds the later ones; IP §4.4, L1-D),
 and `--self-test` (exit 0 only if every row fails). See `tests/compat/README.md`.
 
 Regenerate vectors (only for a deliberate contract change): `uv run --script reference/python/branchpoint_ref.py

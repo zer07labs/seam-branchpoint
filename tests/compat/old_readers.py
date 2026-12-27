@@ -5,7 +5,7 @@
 """Old-reader check (IP r10.1 §4.4, L1-D barrier): every PUBLISHED reader, and HEAD as it would ship, refuses an
 experiment whose assigner is `decision_api` — fail-closed, never assigned, no receipt — in every SDK port.
 
-    uv run --script tests/compat/old_readers.py               # all published versions + HEAD; exit 1 on any failure
+    uv run --script tests/compat/old_readers.py               # releases up to 0.3.0 + HEAD; exit 1 on any failure
     uv run --script tests/compat/old_readers.py --self-test   # the probes must be able to fail: exit 0 only if EVERY row fails
     uv run --script tests/compat/old_readers.py --no-head --cloudsmith DIR --require 0.3.1   # after a release (release.yml)
 

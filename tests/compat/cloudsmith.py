@@ -28,6 +28,7 @@ API = "https://api.cloudsmith.io/v1/packages/zer07labs/internal/"
 FILES = "https://dl.cloudsmith.io/"  # the only host, besides API, that is ever sent the key
 PACKAGES = {"python": ("python", "seam-branchpoint"), "ts": ("npm", "@zer07labs/seam-branchpoint")}
 LAST_PUBLIC = "0.3.0"
+CONTROL = {"python": "seam-sdk", "ts": "@zer07labs/seam-sdk"}  # surely there: an answer without it proves nothing
 PAGE = 100
 
 
@@ -62,8 +63,14 @@ def get(url: str) -> tuple[bytes, dict]:
 
 
 def stored(port: str) -> list[dict]:
-    """Every file of this package on Cloudsmith, whatever its state."""
+    """Every file of this package on Cloudsmith, whatever its state. The same question about CONTROL must find it."""
     fmt, name = PACKAGES[port]
+    if not listing(fmt, CONTROL[port], first_page_only=True):
+        raise CloudsmithError(f"the listing does not even show {CONTROL[port]}, so it proves nothing")
+    return listing(fmt, name)
+
+
+def listing(fmt: str, name: str, first_page_only: bool = False) -> list[dict]:
     query = urllib.parse.quote(f"name:^{name}$ AND format:{fmt}")
     out: list[dict] = []
     page = 1
@@ -77,6 +84,8 @@ def stored(port: str) -> list[dict]:
         except (KeyError, TypeError, ValueError) as e:
             raise CloudsmithError(f"unexpected answer for {name}: {e!r}") from None
         out += rows
+        if first_page_only:
+            return out
         if page >= pages:
             break
         page += 1
@@ -115,6 +124,9 @@ def fetch(dest: Path, require: str, wait: int) -> None:
     while True:
         found = {port: later_files(port) for port in PACKAGES}
         missing = [port for port in PACKAGES if not ready(found[port].get(require))]
+        sdists = [r for r in stored("python") if r["version"] == require and r["filename"].endswith(".tar.gz")]
+        if not any(ready(r) for r in sdists):
+            missing.append("python sdist")
         if not missing:
             break
         if time.monotonic() >= deadline:
