@@ -49,6 +49,23 @@ WRITERS = {
     },
 }
 
+# Every step of the job that uploads, in order: whatever runs there runs beside the key.
+PUBLISH = [
+    "Refuse a commit that is no longer the head of main",
+    "actions/checkout",
+    "astral-sh/setup-uv",
+    "actions/setup-node",
+    "actions/download-artifact",
+    "The built files are this package in this version",
+    "Install twine",
+    "Python - refuse a version that exists",
+    "npm - refuse a version that exists",
+    "Python - upload",
+    "npm - upload",
+    "Fetch the releases back",
+    "actions/upload-artifact",
+]
+
 # The environment that gives each of these jobs its keys.
 ENVIRONMENTS = {"golden-dispatch.yml notify-hub": "bot", "release.yml publish": "cloudsmith"}
 
@@ -271,6 +288,12 @@ class OurWorkflows(unittest.TestCase):
 
     def test_no_pull_request_starts_a_job_with_a_key(self):
         self.assertEqual(triggers(self.files), TRIGGERS)
+
+    def test_publish_waits_for_guard_and_runs_only_the_listed_steps(self):
+        publish = self.files["release.yml"]["jobs"]["publish"]
+        self.assertEqual(publish["needs"], ["guard", "build"])
+        self.assertNotIn("if", publish)  # always() would run it after a guard that refused
+        self.assertEqual([step.get("name") or action(step) for step in publish["steps"]], PUBLISH)
 
     def test_no_push_cancels_the_golden_dispatch_of_another(self):
         """Each run looks only at its own push. A concurrency group keeps one waiting run and cancels the others."""
