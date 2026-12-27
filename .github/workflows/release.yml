@@ -4,8 +4,8 @@
 #
 #   guard    the four places that carry a version must agree
 #   build    both packages, each installed from the built file and imported; has no key
-#   publish  ask Cloudsmith whether the version exists (yes, or no clear answer: stop), upload the built files, and
-#            fetch the release back. `target: check` only fetches, to repeat `compat` after an upload that went through
+#   publish  check what is in the built files, ask Cloudsmith whether the version exists (yes, or no clear answer:
+#            stop), upload, and fetch the release back. `target: check` only fetches, to repeat `compat` after an upload that went through
 #   compat   probe the release with every earlier one; has no key
 #
 # The key belongs to the environment `cloudsmith`, which only `publish` names. That job runs no code of the package or
@@ -31,11 +31,16 @@ jobs:
     outputs:
       version: ${{ steps.v.outputs.version }}
     steps:
-      - name: Refuse a dispatch from any ref but main
+      # A re-run keeps the commit of the first run, so the commit is compared too, here and again before the upload
+      # ("re-run failed jobs" skips this job).
+      - name: Refuse any ref but main, and any commit but its head
         env:
           REF: ${{ github.ref }}
         run: |
           if [ "$REF" != "refs/heads/main" ]; then echo "::error::release must be dispatched from main (got $REF)"; exit 1; fi
+          main=$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)
+          if [ -z "$main" ] || [ "$GITHUB_SHA" != "$main" ]; then
+            echo "::error::this run is of $GITHUB_SHA, but main is at ${main:-(no answer)}: dispatch a new run"; exit 1; fi
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
       - id: v
         name: The four version strings agree
@@ -56,7 +61,9 @@ jobs:
       VERSION: ${{ needs.guard.outputs.version }}
     steps:
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
-      - uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          enable-cache: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.18"
@@ -91,38 +98,56 @@ jobs:
     env:
       VERSION: ${{ needs.guard.outputs.version }}
     steps:
+      - name: Refuse a commit that is no longer the head of main
+        run: |
+          main=$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main | cut -f1)
+          if [ -z "$main" ] || [ "$GITHUB_SHA" != "$main" ]; then
+            echo "::error::this run is of $GITHUB_SHA, but main is at ${main:-(no answer)}: dispatch a new run"; exit 1; fi
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
-      - uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          enable-cache: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.18"
+          package-manager-cache: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: dist
           path: dist
+      - name: The built files are this package in this version
+        run: python3 tests/compat/cloudsmith.py built --dir dist --version "$VERSION"
       # Fixed version, and no dependency newer than the date: what runs beside the key does not change by itself.
       - name: Install twine
         run: uv tool install --exclude-newer 2026-12-01 twine==7.0.0
-      - name: Python - refuse a version that exists, then upload
+      # Both questions come before the first upload, so that `both` does not stop halfway over a version that exists.
+      - name: Python - refuse a version that exists
         if: inputs.target == 'both' || inputs.target == 'python'
         env:
           CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
+        run: python3 tests/compat/cloudsmith.py absent --port python --version "$VERSION"
+      - name: npm - refuse a version that exists
+        if: inputs.target == 'both' || inputs.target == 'npm'
+        env:
+          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
+        run: python3 tests/compat/cloudsmith.py absent --port ts --version "$VERSION"
+      - name: Python - upload
+        if: inputs.target == 'both' || inputs.target == 'python'
+        env:
           TWINE_USERNAME: token
           TWINE_PASSWORD: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
         run: |
-          python3 tests/compat/cloudsmith.py absent --port python --version "$VERSION"
           twine upload --non-interactive --disable-progress-bar \
             --repository-url https://python.cloudsmith.io/zer07labs/internal/ \
             "dist/python/seam_branchpoint-$VERSION-py3-none-any.whl" "dist/python/seam_branchpoint-$VERSION.tar.gz"
       # The registry is set three times over (here for the package and for its scope, and in its publishConfig), so no
       # default can send the upload to npmjs.org. npm fills in the key itself; it is never written to a file.
-      - name: npm - refuse a version that exists, then upload
+      - name: npm - upload
         if: inputs.target == 'both' || inputs.target == 'npm'
         env:
           CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
           NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
         run: |
-          python3 tests/compat/cloudsmith.py absent --port ts --version "$VERSION"
           # shellcheck disable=SC2016
           echo '//npm.cloudsmith.io/zer07labs/internal/:_authToken=${CLOUDSMITH_API_KEY}' > "$NPM_CONFIG_USERCONFIG"
           npm publish "./dist/npm/zer07labs-seam-branchpoint-$VERSION.tgz" --ignore-scripts --access restricted \
@@ -148,7 +173,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
-      - uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
+      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          enable-cache: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.18"

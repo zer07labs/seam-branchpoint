@@ -24,6 +24,7 @@ import email
 import email.policy
 import hashlib
 import importlib
+import io
 import json
 import os
 import re
@@ -33,9 +34,11 @@ import shutil
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import urllib.parse
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -169,10 +172,11 @@ class Proxy(BaseHTTPRequestHandler):
 class Run:
     """One dispatch of the workflow. `cs` and the proxy outlive it, so a second dispatch meets what the first left."""
 
-    def __init__(self, workflow: Path, cs, proxy, tmp: Path, key: str = KEY):
-        self.cs, self.proxy, self.key = cs, proxy, key
+    def __init__(self, workflow: Path, cs, proxy, tmp: Path, key: str = KEY, ref: str = "refs/heads/main",
+                 sha: str = ""):
+        self.cs, self.proxy, self.key, self.ref = cs, proxy, key, ref
         self.tmp = Path(tempfile.mkdtemp(dir=tmp))
-        self.text = self.replace(workflow.read_text())
+        self.text = self.replace(workflow.read_text()).replace("--wait 600", "--wait 0")  # the stand-in is never slow
         self.jobs = yaml.safe_load(self.text)["jobs"]
         self.out: dict[str, str] = {}
         self.log = ""
@@ -189,6 +193,7 @@ class Run:
         p = f"http://127.0.0.1:{proxy.server_address[1]}"
         self.env |= {"HOME": str(home), "RUNNER_TEMP": str(runner), "CI": "true", "GITHUB_ACTIONS": "true", "NO_PROXY": "127.0.0.1",
                      "no_proxy": "127.0.0.1", **{v: p for v in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")}}
+        self.env |= {"GITHUB_SERVER_URL": f"file://{tmp}", "GITHUB_REPOSITORY": "server", "GITHUB_SHA": sha or main_head(tmp)}
         self.env["PATH"] = f"{home}/.local/bin:{self.env['PATH']}"
 
     def replace(self, text: str) -> str:
@@ -202,7 +207,7 @@ class Run:
             e = m[1]
             if e.startswith("secrets."):
                 return self.key
-            known = {"github.ref": "refs/heads/main", "runner.temp": self.env["RUNNER_TEMP"], "needs.guard.outputs.version": self.out.get("version", "")}
+            known = {"github.ref": self.ref, "runner.temp": self.env["RUNNER_TEMP"], "needs.guard.outputs.version": self.out.get("version", "")}
             return known[e]  # an expression this file does not know is an error
         return re.sub(r"\$\{\{\s*(.*?)\s*\}\}", one, str(v))
 
@@ -232,11 +237,15 @@ class Run:
             self.leaks += [f"{step.get('name')}: {h}" for h in self.proxy.seen]
         return p.returncode == 0
 
-    def dispatch(self, target: str) -> bool:
-        """Every job before `compat`, in file order (each needs the one before). False at the first red step."""
+    def dispatch(self, target: str, dist: Path | None = None, version: str = "") -> bool:
+        """Every job before `compat`, in file order (each needs the one before). False at the first red step.
+        With `dist`: only `publish`, with these built files, as when only the failed job runs again."""
         art = self.tmp / "artifacts"
+        if dist:
+            shutil.copytree(dist, art / "dist")
+            self.out["version"] = version
         for name, job in self.jobs.items():
-            if name == "compat" or not chosen(job, target):
+            if name == "compat" or not chosen(job, target) or (dist and name != "publish"):
                 continue
             self.cwd = self.tree()
             for s in job["steps"]:
@@ -251,6 +260,44 @@ class Run:
                 elif "/download-artifact@" in s["uses"]:
                     shutil.copytree(art / w["name"], self.cwd / w["path"])
         return True
+
+
+def git(repo: Path, *a: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *a],
+                          check=True, capture_output=True, text=True).stdout.strip()
+
+
+def main_head(tmp: Path) -> str:
+    """The repository on GitHub: two commits on main. Returns its head."""
+    repo = tmp / "server"
+    if not repo.exists():
+        repo.mkdir()
+        git(repo, "init", "-q", "-b", "main")
+        for m in ("old", "new"):
+            git(repo, "commit", "-q", "--allow-empty", "-m", m)
+    return git(repo, "rev-parse", "main")
+
+
+def altered(dist: Path, dest: Path, file: str, member: str, old: str, new: str) -> Path:
+    """A copy of the built files in which one file says something else inside."""
+    shutil.copytree(dist, dest)
+    path = dest / file
+    if file.endswith(".whl"):
+        with zipfile.ZipFile(path) as z:
+            items = [(i, z.read(i)) for i in z.infolist()]
+        with zipfile.ZipFile(path, "w") as z:
+            for i, data in items:
+                z.writestr(i, data.replace(old.encode(), new.encode()) if i.filename.endswith(member) else data)
+    else:
+        with tarfile.open(path) as t:
+            entries = [(m, t.extractfile(m).read() if m.isfile() else b"") for m in t.getmembers()]
+        with tarfile.open(path, "w:gz") as t:
+            for m, data in entries:
+                if m.name.endswith(member):
+                    data = data.replace(old.encode(), new.encode())
+                    m.size = len(data)
+                t.addfile(m, io.BytesIO(data))
+    return dest
 
 
 def chosen(node: dict, target: str) -> bool:
@@ -331,48 +378,58 @@ def main() -> int:
             return 1
 
         dist, leaks = r.tmp / "artifacts/dist", []
-        steps = {t: next(s for s in r.jobs["publish"]["steps"] if "run" in s and chosen(s, t) and not chosen(s, "check")) for t in ("python", "npm")}
-
-        def attempt(target: str, cs, **kw) -> tuple[bool, "Run"]:
-            """One upload step by itself, with the files that were built."""
-            one = Run(a.workflow, cs, proxy, tmp, key=kw.pop("key", KEY))
-            one.env["PATH"] = r.env["PATH"]  # twine
-            one.out["version"] = version
-            d = one.tree()
-            shutil.copytree(dist, d / "dist")
-            done = one.step(steps[target], d, r.jobs["publish"].get("env", {}), **kw)
+        def attempt(target: str, cs, dist: Path = dist, version: str = version, **kw) -> tuple[bool, "Run"]:
+            """The publish job by itself, with files that were built before."""
+            one = Run(a.workflow, cs, proxy, tmp, **kw)
+            done = one.dispatch(target, dist, version)
             leaks.extend(one.leaks)
             return done, one
 
-        for t in ("python", "npm"):
+        def refused(what: str, target: str, cs, say: str, **kw) -> None:
             before = len(cs.writes)
-            done, one = attempt(t, cs)
-            check(f"{t}: a version that exists is refused before any upload",
-                  not done and len(cs.writes) == before and f"{version} is already on Cloudsmith" in one.last, one.last[-800:])
-            for what, server, kw, say in (
-                ("the last public version", cloudsmith(), {"VERSION": "0.3.0"}, "not newer than 0.3.0"),
-                ("a pre-release", cloudsmith(), {"VERSION": "0.4.0rc1"}, "not a plain X.Y.Z"),
-                ("an error answer", cloudsmith(mode="error"), {}, "503"),
-                ("an answer without a count", cloudsmith(mode="no count"), {}, "unexpected answer"),
-                ("a short answer", cloudsmith(mode="short"), {}, "incomplete answer"),
-                ("an empty listing", cloudsmith(mode="empty"), {}, "proves nothing"),
-                ("a wrong key", cloudsmith(), {"key": "wrong"}, "401"),
-                ("no key", cloudsmith(), {"key": ""}, "empty or not set"),
-            ):
-                done, one = attempt(t, server, **kw)
-                check(f"{t}: {what} stops it, nothing uploaded", not done and not server.writes and say in one.last, one.last[-800:])
+            done, one = attempt(target, cs, **kw)
+            check(f"{target}: {what} stops it, nothing uploaded", not done and len(cs.writes) == before and say in one.last, one.last[-800:])
+
+        for t in ("python", "npm"):
+            refused("a version that exists", t, cs, f"{version} is already on Cloudsmith")
+            refused("an error answer", t, cloudsmith(mode="error"), "503")
+            refused("an answer without a count", t, cloudsmith(mode="no count"), "unexpected answer")
+            refused("a short answer", t, cloudsmith(mode="short"), "incomplete answer")
+            refused("an empty listing", t, cloudsmith(mode="empty"), "proves nothing")
+            refused("a wrong key", t, cloudsmith(), "401", key="wrong")
+            refused("no key", t, cloudsmith(), "empty or not set", key="")
+        refused("a version that exists only on npm", "both", cloudsmith([x for x in cs.rows if x["format"] == "npm" and x["version"] == version]),
+                f"{TS[1]} {version} is already on Cloudsmith")
+        for v, say in (("0.3.0", "not newer than 0.3.0"), ("0.4.0rc1", "not a plain X.Y.Z")):
+            got = [subprocess.run([sys.executable, str(ROOT / "tests/compat/cloudsmith.py"), "absent", "--port", p, "--version", v],
+                                  env={**os.environ, "CLOUDSMITH_API_KEY": ""}, capture_output=True, text=True) for p in ("python", "ts")]
+            check(f"{v} can't be published", all(p.returncode == 1 and say in p.stdout for p in got), got)
+
+        for file, member, name in ((f"python/{wheel}", ".dist-info/METADATA", "Name: seam-branchpoint"), (f"python/{sdist}", "/PKG-INFO", "Name: seam-branchpoint"),
+                                   (f"npm/zer07labs-{tgz}", "package/package.json", '"name": "@zer07labs/seam-branchpoint"')):
+            for what, old, new in (("version", version, "9.9.9"), ("name", name, name.replace("branchpoint", "other"))):
+                bad = altered(dist, Path(tempfile.mkdtemp(dir=tmp)) / "dist", file, member, old, new)
+                refused(f"another {what} inside {file}", "both", cloudsmith(), " inside, expected ", dist=bad)
+        extra = Path(tempfile.mkdtemp(dir=tmp)) / "dist"
+        shutil.copytree(dist, extra)
+        (extra / "python/other-1.0-py3-none-any.whl").write_bytes(b"")
+        refused("a file that does not belong", "both", cloudsmith(), "the built files are", dist=extra)
+
+        old_commit = git(tmp / "server", "rev-parse", "main~1")
+        refused("an old commit, when only this job runs again,", "both", cloudsmith(), "dispatch a new run", sha=old_commit)
+        for what, say, kw in (("another ref than main", "must be dispatched from main", {"ref": "refs/heads/topic"}),
+                              ("a tag", "must be dispatched from main", {"ref": "refs/tags/main"}),
+                              ("a commit that is not the head of main", "dispatch a new run", {"sha": old_commit})):
+            one = Run(a.workflow, cloudsmith(), proxy, tmp, **kw)
+            check(f"{what} is refused by the first step", not one.dispatch("both") and one.log.count("--- ") == 1 and say in one.last, one.log[-800:])
         check("those attempts reached no other host either", not leaks, leaks)
 
         cs2 = cloudsmith()
         r2 = Run(a.workflow, cs2, proxy, tmp)
-        for s in r2.jobs["publish"]["steps"]:
-            if "fetch --dir" in s.get("run", ""):
-                s["run"] = s["run"].replace("--wait 600", "--wait 0")
         check("target `check` uploads nothing, and fails while the release is not there",
               not r2.dispatch("check") and not cs2.writes and "is not ready on Cloudsmith for: python, ts" in r2.last, r2.last[-800:])
         cs3 = cloudsmith([{**x, "status_str": "Failed"} if x["filename"] == sdist else x for x in cs.rows if x["version"] == version])
         r3 = Run(a.workflow, cs3, proxy, tmp)
-        r3.jobs = r2.jobs
         check("a release whose sdist did not arrive is not accepted",
               not r3.dispatch("check") and "for: python sdist" in r3.last, r3.last[-800:])
 

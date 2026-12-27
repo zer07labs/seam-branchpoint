@@ -1,12 +1,13 @@
-"""Ask Cloudsmith about this package, and fetch it from there. Standard library only.
+"""Check the built files, ask Cloudsmith about this package, and fetch it from there. Standard library only.
 
+    python3 tests/compat/cloudsmith.py built --dir dist --version 0.3.1       # what is in the files; needs no key
     python3 tests/compat/cloudsmith.py absent --port python --version 0.3.1   # exit 0 only if it is surely not there
     python3 tests/compat/cloudsmith.py fetch --dir DIR --require 0.3.1 --wait 600
 
 Each version has ONE source. Up to LAST_PUBLIC that is PyPI or npm; every later one is on Cloudsmith only. The
 Cloudsmith repository also passes public packages through, so its copies of older versions are ignored here.
 
-Needs CLOUDSMITH_API_KEY. This is the only file that sees the key besides the upload tools. It never runs package
+`absent` and `fetch` need CLOUDSMITH_API_KEY. This is the only file that sees the key besides the upload tools. It never runs package
 code: `fetch` leaves checked files and a manifest that `old_readers.py --cloudsmith DIR` reads without a key.
 Any answer other than a complete one (an error, a missing count, a short list) stops with exit 1.
 """
@@ -14,14 +15,17 @@ Any answer other than a complete one (an error, a missing count, a short list) s
 from __future__ import annotations
 
 import argparse
+import email
 import hashlib
 import json
 import os
 import re
 import sys
+import tarfile
 import time
 import urllib.parse
 import urllib.request
+import zipfile
 from pathlib import Path
 
 API = "https://api.cloudsmith.io/v1/packages/zer07labs/internal/"
@@ -94,6 +98,32 @@ def listing(fmt: str, name: str, first_page_only: bool = False) -> list[dict]:
     return out
 
 
+def built(folder: Path, version: str) -> None:
+    """The folder holds exactly the three files of this version, and each says so inside. Nothing is unpacked or run."""
+    stem = f"seam_branchpoint-{version}"
+    wheel, sdist = folder / f"python/{stem}-py3-none-any.whl", folder / f"python/{stem}.tar.gz"
+    tgz = folder / f"npm/zer07labs-seam-branchpoint-{version}.tgz"
+    found = {p for d in ("python", "npm") for p in (folder / d).glob("*")}
+    if found != {wheel, sdist, tgz}:
+        raise CloudsmithError(f"the built files are {sorted(str(p.relative_to(folder)) for p in found)}")
+    try:
+        with zipfile.ZipFile(wheel) as z:
+            (name,) = [n for n in z.namelist() if n.endswith(".dist-info/METADATA")]
+            meta = {wheel: email.message_from_bytes(z.read(name))}
+        for path, inside in ((sdist, f"{stem}/PKG-INFO"), (tgz, "package/package.json")):
+            with tarfile.open(path, "r:gz") as t:
+                (member,) = [m for m in t.getmembers() if m.name == inside]
+                body = t.extractfile(member).read()
+            meta[path] = json.loads(body) if path == tgz else email.message_from_bytes(body)
+        said = {p: (m["name"], m["version"]) for p, m in meta.items()}
+    except (AttributeError, KeyError, TypeError, ValueError, OSError, tarfile.TarError, zipfile.BadZipFile) as e:
+        raise CloudsmithError(f"a built file can't be read: {e!r}") from None
+    for path, got in said.items():
+        want = (PACKAGES["ts" if path == tgz else "python"][1], version)
+        if got != want:
+            raise CloudsmithError(f"{path.name} says {got[0]} {got[1]} inside, expected {want[0]} {want[1]}")
+
+
 def absent(port: str, version: str) -> None:
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise CloudsmithError(f"{version} is not a plain X.Y.Z version")
@@ -152,6 +182,9 @@ def fetch(dest: Path, require: str, wait: int) -> None:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("built", help="exit 0 only if DIR holds the three files of VERSION, by name and by content")
+    b.add_argument("--dir", type=Path, required=True)
+    b.add_argument("--version", required=True)
     a = sub.add_parser("absent", help="exit 0 only if VERSION is surely not published yet")
     a.add_argument("--port", choices=PACKAGES, required=True)
     a.add_argument("--version", required=True)
@@ -161,7 +194,10 @@ def main() -> int:
     f.add_argument("--wait", metavar="SECONDS", type=int, default=0)
     args = ap.parse_args()
     try:
-        if args.cmd == "absent":
+        if args.cmd == "built":
+            built(args.dir, args.version)
+            print(f"the three built files are {args.version}")
+        elif args.cmd == "absent":
             absent(args.port, args.version)
             print(f"{PACKAGES[args.port][1]} {args.version} is not published yet")
         else:
