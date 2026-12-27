@@ -22,11 +22,12 @@ The cost rules for this repo's Actions, written during the initial CI-cost pass 
 
 ## Rules applied
 
-1. **One job for the whole suite.** Each job is billed rounded up to the minute. The suite (buf, actionlint, both
-   reference `--check` runs, both test suites, SHA256SUMS) takes seconds, so splitting it would multiply the bill
-   with no gain in feedback time.
-2. **The smallest runner that fits.** The 2-vCPU Blacksmith label is the smallest the org uses. No measured need
-   justifies the 4-vCPU label.
+1. **One job for the suite without perf.** Each job is billed rounded up to the minute. `contract gate` takes 2 to 3
+   minutes in all, so splitting it would raise the bill for little gain in feedback time. The perf tests are separate
+   jobs because they need another runner (see the perf section below), and the path filter `changes` is one so that the
+   perf gates can start or be skipped without waiting for `contract gate` (rule 4).
+2. **The smallest runner that fits.** The 2-vCPU Blacksmith label is the smallest the org uses. Only the perf gates have
+   a measured need for more, and they run on 8 vCPU.
 3. **Concurrency with cancel-in-progress on PRs.** A new push to a PR cancels the run it supersedes. The group is
    keyed by event and ref, so queue runs and manual runs are never cancelled.
 4. **A docs-only change starts no 8-vCPU job.** `changes` runs `scripts/ci_changes.py` on every pull request and queue
@@ -44,8 +45,8 @@ The cost rules for this repo's Actions, written during the initial CI-cost pass 
 
 ## Estimate
 
-About 1 billed minute per PR push on the smallest runner. At a few pushes per PR that is a few minutes per PR,
-with no recurring or scheduled spend.
+About 12 2-vCPU-equivalent minutes per PR push, of which 8 are the two perf gates, and about 4 for a push to a
+docs-only PR. There is no recurring or scheduled spend.
 
 ## SDK suites update (2026-11-08)
 
@@ -57,7 +58,7 @@ conformance; CI has not been measured yet. With the 3.11 download and installs, 
 the smallest runner, still no recurring spend. The perf tests run in CI with the same bounds; if the 2-vCPU runner
 cannot meet them, that is reported as a finding, not hidden by loosening the bound. The timeout is 20 minutes.
 
-## Perf job and required checks (2026-11-10, owner X4)
+## Perf job and required checks (2026-11-10)
 
 PR #5 merged with `contract gate` red: Python `test_perf` measured p99 = 51.2 µs against the 50 µs bound on the
 2-vCPU runner (the evaluate thread and the signing worker share two cores), and `main` had no protection, so nothing
@@ -65,7 +66,7 @@ stopped the merge. Two changes:
 
 - **The wall-clock tests leave `contract gate` and run as two jobs, one per SDK, with the bounds unchanged** (p99 < 50 µs
   and >= 20k attested evals/s in both). `contract gate` runs everything else (`--ignore=tests/test_perf.py`,
-  `npm run test:unit`). This is the measured need that rule 2 asks for, and it supersedes rule 1 for perf. Locally,
+  `npm run test:unit`). This is the measured need that rules 1 and 2 name. Locally,
   `pytest` and `npm test` still run everything. Measured on PR #6:
 
   | Host | Python p99 | Python 20k/s | TS p99 | TS 20k/s |
@@ -83,8 +84,8 @@ stopped the merge. Two changes:
     (`Signer.signAsync`), so a bigger host spends its spare cores on signing. Measured locally (Node 22.18, Linux,
     paced sweep): main topped out at ~27k/s with drops at 30k; the fix sustained 30k/s with zero drops and ~33–39k/s
     peak. The bound is unchanged.
-  - Cost: two 8-vCPU minutes per push.
+  - Cost: two 8-vCPU minutes per push, none for a docs-only PR (rule 4).
 - **Ruleset `main` (repo settings, not in git).** It requires a pull request plus the `contract gate` and `perf gate (python)`
-  checks, and `perf gate (ts)` again since #7 landed (it was advisory until then, owner option A), and it blocks deletion and force-push. It has no bypass actors, so `gh pr merge` refuses a red or pending
+  checks, and `perf gate (ts)` again since #7 landed (it was advisory until then), and it blocks deletion and force-push. It has no bypass actors, so `gh pr merge` refuses a red or pending
   PR, and auto-merge (now enabled) waits for green. Every suite job reports on every run, the perf gates as skipped for a
   docs-only change, so a required check is never missing.
