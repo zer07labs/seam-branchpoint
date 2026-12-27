@@ -38,8 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
 
-      # This runs on main only, where the key must be there. Without it nobody would tell the hub, so it fails, also on a
-      # push that has nothing to tell.
+      # The key must be there: without it nobody would tell the hub, so this fails, also on a push that has nothing to tell.
       - name: Gate on the org bot App
         env:
           APP_ID: ${{ secrets.SEAM_BOT_APP_ID }}

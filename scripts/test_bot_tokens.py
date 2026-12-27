@@ -55,13 +55,15 @@ TRIGGERS = {
     "release.yml": {"workflow_dispatch": None},
 }
 
-# The actions that a job with such a key, and every job it needs, may use, with the inputs that must be set.
+# The actions that a job with such a key, and every job it needs, may use, with the only inputs they may get. ANY: any
+# value; another value here is the one that must be set.
+ANY = object()
 ACTIONS = {
-    "actions/checkout": {},
-    MINT: {},
-    "actions/upload-artifact": {},
-    "actions/download-artifact": {},
-    "actions/setup-node": {"package-manager-cache": False, "cache": None},
+    "actions/checkout": {},  # no inputs: the commit of this run
+    MINT: {"app-id": ANY, "private-key": ANY, "repositories": ANY},  # and permission-*
+    "actions/upload-artifact": {"name": ANY, "path": ANY, "if-no-files-found": ANY, "retention-days": ANY},
+    "actions/download-artifact": {"name": ANY, "path": ANY},  # no run-id: an artifact of this run
+    "actions/setup-node": {"node-version": ANY, "package-manager-cache": False},
     "astral-sh/setup-uv": {"enable-cache": False},
 }
 
@@ -159,6 +161,16 @@ def token_writes(doc, job):
     return p is None or (p != "read-all" if isinstance(p, str) else "write" in p.values())
 
 
+def triggers(files):
+    """What starts each workflow in which a job holds a key that writes or its own token may write, in the form of TRIGGERS."""
+    started = {}
+    for file in {where.split()[0] for where in writers(files)} | {f for f, doc, _, job in jobs(files) if token_writes(doc, job)}:
+        on = files[file].get(True)  # YAML 1.1 reads the key `on` as true
+        on = on if isinstance(on, dict) else dict.fromkeys([on] if isinstance(on, str) else on or [])
+        started[file] = {k: None if k == "workflow_dispatch" else v for k, v in on.items()}
+    return started
+
+
 def key_faults(files):
     """A key that reaches more than the step that uses it, or a token that asks for more than it says."""
     found = []
@@ -178,6 +190,8 @@ def key_faults(files):
                     found.append(f"{at}: the bot's key goes only into {MINT}")
                 if step.get("uses") and names(step):
                     found.append(f"{at}: hands a key to an action")
+                elif names(without(step, "env")):
+                    found.append(f"{at}: a key stands in the command; name it in the env of the step")
                 continue
             if BOT_KEY in names(without(step, "with")) | names(without(inputs, "private-key")):
                 found.append(f"{at}: the bot's key goes only into private-key")
@@ -204,6 +218,8 @@ def source_faults(files):
                 continue
             seen.add(name)
             job = doc["jobs"][name]
+            if job.get("uses"):
+                found.append(f"{file} {name}: runs another workflow ({job['uses']})")
             needs = job.get("needs", [])
             todo += [needs] if isinstance(needs, str) else needs
             for number, step in enumerate(job.get("steps", []), 1):
@@ -214,9 +230,13 @@ def source_faults(files):
                     found.append(f"{at} is not pinned to a commit")
                 if action(step) not in ACTIONS:
                     found.append(f"{at} is not in ACTIONS")
-                for key, value in ACTIONS.get(action(step), {}).items():
-                    if inputs_of(step).get(key) is not value:
-                        found.append(f"{at} needs `{key}: {'not set' if value is None else str(value).lower()}`")
+                    continue
+                given, allowed = inputs_of(step), ACTIONS[action(step)]
+                if action(step) == MINT:
+                    given = {k: v for k, v in given.items() if not k.startswith("permission-")}
+                found += [f"{at} gets `{key}`, which is not in ACTIONS" for key in given if key not in allowed]
+                found += [f"{at} needs `{key}: {str(value).lower()}`" for key, value in allowed.items()
+                          if value is not ANY and given.get(key) is not value]
     return found
 
 
@@ -242,14 +262,10 @@ class OurWorkflows(unittest.TestCase):
         self.assertEqual(source_faults(self.files), [])
 
     def test_no_pull_request_starts_a_job_with_a_key(self):
-        started = {}
-        for file in {where.split()[0] for where in WRITERS}:
-            on = self.files[file][True]  # YAML 1.1 reads the key `on` as true
-            started[file] = {k: None if k == "workflow_dispatch" else v for k, v in on.items()}
-        self.assertEqual(started, TRIGGERS)
+        self.assertEqual(triggers(self.files), TRIGGERS)
 
     def test_golden_dispatch_fails_without_its_key(self):
-        """It runs on main only. Without the key nobody would tell the hub, and a green run would hide that."""
+        """Without the key nobody would tell the hub, and a green run would hide that."""
         job = self.files["golden-dispatch.yml"]["jobs"]["notify-hub"]
         self.assertNotIn("if", job)
         self.assertFalse([n for n in (job, *job["steps"]) if "continue-on-error" in n])
@@ -297,6 +313,7 @@ class TheRules(unittest.TestCase):
             "on the job": {"jobs": {"j": {"env": key}}},
             "goes only into": {"jobs": {"j": {"steps": [{"run": "x", "env": bot}]}}},
             "to an action": {"jobs": {"j": {"steps": [{"uses": "a/b@v1", "with": key}]}}},
+            "in the command": {"jobs": {"j": {"steps": [{"run": "up ${{ secrets.NEW }}"}]}}},
             "another workflow": {"jobs": {"j": {"uses": "a/b/.github/workflows/c.yml@v1", "secrets": "inherit"}}},
         }.items():
             with self.subTest(words):
@@ -329,12 +346,29 @@ class TheRules(unittest.TestCase):
             "not pinned": {"uses": "actions/checkout@v5"},
             "enable-cache: false": {"uses": f"astral-sh/setup-uv@{sha}"},
             "package-manager-cache: false": {"uses": f"actions/setup-node@{sha}"},
-            "cache: not set": {"uses": f"actions/setup-node@{sha}", "with": {"package-manager-cache": False, "cache": "npm"}},
+            "gets `cache`": {"uses": f"actions/setup-node@{sha}", "with": {"package-manager-cache": False, "cache": "npm"}},
+            "gets `ref`": {"uses": f"actions/checkout@{sha}", "with": {"ref": "topic"}},
+            "gets `run-id`": {"uses": f"actions/download-artifact@{sha}", "with": {"Run-Id": 1}},
+            "gets `owner`": {"uses": f"{MINT}@{sha}", "with": {"owner": "a", "permission-contents": "read"}},
         }.items():
             with self.subTest(words):
                 doc = {"permissions": {"contents": "read"}, "jobs": {"build": {"steps": [step]}, "up": holder}}
                 self.one(source_faults({"n.yml": doc}), words)
                 self.assertEqual(source_faults({"n.yml": {**doc, "jobs": {"build": {"steps": [step]}}}}), [])
+
+    def test_another_workflow_is_found_in_what_the_job_needs(self):
+        doc = {"permissions": {}, "jobs": {"b": {"uses": f"a/b/.github/workflows/c.yml@{'a' * 40}"},
+                                           "up": {"needs": ["b"], "steps": [{"run": "x", "env": {"K": "${{ secrets.NEW }}"}}]}}}
+        self.one(source_faults({"n.yml": doc}), "runs another workflow")
+
+    def test_what_starts_a_new_job_with_a_key_or_a_token_that_writes_is_seen(self):
+        for on, seen in (("pull_request", {"pull_request": None}), (["push", "merge_group"], {"push": None, "merge_group": None}),
+                         ({"pull_request_target": {"types": ["opened"]}}, {"pull_request_target": {"types": ["opened"]}})):
+            with self.subTest(on=on):
+                key = {True: on, "permissions": {}, "jobs": {"j": {"steps": [{"run": "x", "env": {"K": "${{ secrets.NEW }}"}}]}}}
+                token = {True: on, "permissions": {"contents": "write"}, "jobs": {"j": {"steps": []}}}
+                plain = {True: on, "permissions": {"contents": "read"}, "jobs": {"j": {"steps": []}}}
+                self.assertEqual(triggers({"key.yml": key, "token.yml": token, "plain.yml": plain}), {"key.yml": seen, "token.yml": seen})
 
     def test_a_job_whose_own_token_writes_counts_as_one_with_a_key(self):
         job = {"steps": [{"uses": f"useblacksmith/checkout@{'a' * 40}"}]}
