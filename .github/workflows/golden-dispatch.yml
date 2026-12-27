@@ -28,12 +28,11 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: golden-dispatch-${{ github.ref }}
-  cancel-in-progress: true
+# No concurrency group: each run looks only at its own push, so none may be cancelled. The hub joins repeated requests.
 
 jobs:
   notify-hub:
+    environment: bot
     runs-on: blacksmith-2vcpu-ubuntu-2404
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
