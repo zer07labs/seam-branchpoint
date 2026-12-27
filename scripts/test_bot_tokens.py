@@ -272,6 +272,11 @@ class OurWorkflows(unittest.TestCase):
     def test_no_pull_request_starts_a_job_with_a_key(self):
         self.assertEqual(triggers(self.files), TRIGGERS)
 
+    def test_no_push_cancels_the_golden_dispatch_of_another(self):
+        """Each run looks only at its own push. A concurrency group keeps one waiting run and cancels the others."""
+        doc = self.files["golden-dispatch.yml"]
+        self.assertEqual([n for n in (doc, *doc["jobs"].values()) if "concurrency" in n], [])
+
     def test_golden_dispatch_fails_without_its_key(self):
         """Without the key nobody would tell the hub, and a green run would hide that."""
         job = self.files["golden-dispatch.yml"]["jobs"]["notify-hub"]
