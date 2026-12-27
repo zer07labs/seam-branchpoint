@@ -1,6 +1,6 @@
 {
   "name": "@zer07labs/seam-branchpoint",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Seam Branchpoint SDK: attested, locally evaluated experiments for AI decisions (branchpoint.v1), with an OpenFeature provider.",
   "license": "Apache-2.0",
   "repository": {
@@ -58,7 +58,7 @@
     "typescript": "^7.0.2"
   },
   "publishConfig": {
-    "access": "public",
-    "provenance": true
+    "registry": "https://npm.cloudsmith.io/zer07labs/internal/",
+    "access": "restricted"
   }
 }

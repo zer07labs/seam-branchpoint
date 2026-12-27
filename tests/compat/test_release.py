@@ -1,0 +1,371 @@
+# /// script
+# requires-python = ">=3.11"
+# dependencies = ["pyyaml>=6"]
+# ///
+"""Dry run of the release: the workflow's own steps, against a stand-in for Cloudsmith. Nothing is published.
+
+    uv run --script tests/compat/test_release.py
+    uv run --script tests/compat/test_release.py --workflow OLD.yml     # another workflow over the same tree
+    uv run --script tests/compat/test_release.py --keep DIR             # leave what `Fetch the releases back` wrote
+
+Every `run:` step of every job before `compat` is executed as written, each job in a fresh copy of the tree and with
+only the artifacts it downloads. Only the four Cloudsmith addresses are replaced, by a local server that asks for the
+key, refuses a second upload and answers like the package API. Every other connection goes through a proxy that notes
+the host; for a step that has a secret it also refuses it, so an upload that aims at any other registry is seen.
+Needs uv, Node >= 22.18, and the network for build tools (PyPI, npm).
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import contextlib
+import email
+import email.policy
+import hashlib
+import importlib
+import json
+import os
+import re
+import secrets
+import select
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW = ROOT / ".github/workflows/release.yml"
+KEY = "test-" + secrets.token_hex(16)
+PY, TS = ("python", "seam-branchpoint"), ("npm", "@zer07labs/seam-branchpoint")
+REPO = "/zer07labs/internal/"
+HOSTS = {"api": "api.cloudsmith.io", "files": "dl.cloudsmith.io", "py": "python.cloudsmith.io", "npm": "npm.cloudsmith.io"}
+SUBSTITUTED = ("tests/compat/cloudsmith.py", "sdk/ts/package.json")
+
+
+def serve(handler: type, **state) -> ThreadingHTTPServer:
+    s = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    s.daemon_threads = True
+    s.__dict__.update(state)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    return s
+
+
+class Cloudsmith(BaseHTTPRequestHandler):
+    """The private repository: rows (what is stored), writes (accepted uploads), mode (a way to answer badly)."""
+
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *a):
+        pass
+
+    def reply(self, code: int, body: bytes = b"{}", **headers):
+        self.send_response(code)
+        for k, v in headers.items():
+            self.send_header(k.replace("_", "-"), str(v))
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def store(self, fmt: str, name: str, version: str, filename: str, blob: bytes) -> None:
+        s = self.server
+        if any((r["format"], r["name"], r["version"], r["filename"]) == (fmt, name, version, filename) for r in s.rows):
+            return self.reply(409)
+        port = s.server_address[1]
+        s.blobs[filename] = blob
+        s.writes.append((self.path, filename))
+        s.rows.append(row(fmt, name, version, filename, hashlib.sha256(blob).hexdigest(), f"http://127.0.0.1:{port}/files/{filename}"))
+        self.reply(201)
+
+    def do_GET(self):
+        s, url = self.server, urllib.parse.urlsplit(self.path)
+        if url.path.startswith("/cdn/"):  # signed storage: a request that also carries a key is refused
+            return self.reply(400 if self.headers["X-Api-Key"] else 200, s.blobs[url.path.rpartition("/")[2]])
+        key = self.headers["X-Api-Key"]
+        if key != KEY:
+            return self.reply(401 if key else 404)
+        if url.path.startswith("/files/"):
+            return self.reply(302, Location=f"/cdn/{url.path.rpartition('/')[2]}")
+        if url.path != "/api/v1/packages" + REPO:
+            return self.reply(404)
+        if s.mode == "error":
+            return self.reply(503)
+        q = urllib.parse.parse_qs(url.query)
+        m = re.fullmatch(r"name:\^(\S+)\$ AND format:(\w+)", q["query"][0])
+        if not m:
+            return self.reply(400)
+        rows = [r for r in s.rows if (r["name"], r["format"]) == m.groups()]
+        size, page = int(q["page_size"][0]), int(q["page"][0])
+        n = {"X_Pagination_Count": len(rows) + (s.mode == "short"), "X_Pagination_PageTotal": max(1, -(-len(rows) // size))}
+        self.reply(200, json.dumps(rows[(page - 1) * size:page * size]).encode(), **({} if s.mode == "no count" else n))
+
+    def do_POST(self):  # twine
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        if self.headers["Authorization"] != "Basic " + base64.b64encode(f"token:{KEY}".encode()).decode():
+            return self.reply(401)
+        if self.path != "/py" + REPO:
+            return self.reply(404)
+        msg = email.message_from_bytes(b"Content-Type: " + self.headers["Content-Type"].encode() + b"\r\n\r\n" + body,
+                                       policy=email.policy.HTTP)
+        f = {p.get_param("name", header="content-disposition"): p for p in msg.iter_parts()}
+        text = {k: f[k].get_payload(decode=True).decode().strip() for k in (":action", "name", "version")}
+        if text[":action"] != "file_upload":
+            return self.reply(400)
+        self.store("python", text["name"], text["version"], f["content"].get_filename(), f["content"].get_payload(decode=True))
+
+    def do_PUT(self):  # npm publish
+        doc = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.headers["Authorization"] != f"Bearer {KEY}":
+            return self.reply(401)
+        if urllib.parse.unquote(self.path) != f"/npm{REPO}{TS[1]}":
+            return self.reply(404)
+        (version,), (att,) = doc["versions"], doc["_attachments"].values()
+        self.store("npm", doc["name"], version, f"seam-branchpoint-{version}.tgz", base64.b64decode(att["data"]))
+
+
+def row(fmt, name, version, filename, sha="0" * 64, url="") -> dict:
+    return {"format": fmt, "name": name, "version": version, "filename": filename, "checksum_sha256": sha, "cdn_url": url,
+            "status_str": "Completed", "is_downloadable": True}
+
+
+class Proxy(BaseHTTPRequestHandler):
+    """Notes every host; passes the connection on only while `open` is set."""
+
+    def log_message(self, *a):
+        pass
+
+    def do_CONNECT(self):
+        host, _, port = self.path.rpartition(":")
+        self.server.seen.append(host)
+        if not self.server.open:
+            return self.send_error(403)
+        with socket.create_connection((host, int(port)), timeout=60) as up:
+            self.send_response(200)
+            self.end_headers()
+            while True:
+                for a in select.select([self.connection, up], [], [], 120)[0] or [None]:
+                    data = a.recv(65536) if a else b""
+                    if not data:
+                        self.close_connection = True
+                        return
+                    (up if a is self.connection else self.connection).sendall(data)
+
+    def refuse(self):
+        self.server.seen.append(self.path)
+        self.send_error(403)
+
+    do_GET = do_POST = do_PUT = refuse
+
+
+class Run:
+    """One dispatch of the workflow. `cs` and the proxy outlive it, so a second dispatch meets what the first left."""
+
+    def __init__(self, workflow: Path, cs, proxy, tmp: Path, key: str = KEY):
+        self.cs, self.proxy, self.key = cs, proxy, key
+        self.tmp = Path(tempfile.mkdtemp(dir=tmp))
+        self.text = self.replace(workflow.read_text())
+        self.jobs = yaml.safe_load(self.text)["jobs"]
+        self.out: dict[str, str] = {}
+        self.log = ""
+        self.leaks: list[str] = []
+        files = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=ROOT, check=True,
+                               capture_output=True, text=True).stdout.split("\0")
+        self.files = [f for f in files if f and (ROOT / f).is_file()]
+        self.env = {k: v for k, v in os.environ.items() if k in ("PATH", "LANG", "TMPDIR")}
+        for name, cmd in (("UV_CACHE_DIR", ["uv", "cache", "dir"]), ("UV_PYTHON_INSTALL_DIR", ["uv", "python", "dir"])):
+            self.env[name] = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout.strip()
+        home, runner = self.tmp / "home", self.tmp / "runner"
+        home.mkdir()
+        runner.mkdir()
+        p = f"http://127.0.0.1:{proxy.server_address[1]}"
+        self.env |= {"HOME": str(home), "RUNNER_TEMP": str(runner), "CI": "true", "GITHUB_ACTIONS": "true", "NO_PROXY": "127.0.0.1",
+                     "no_proxy": "127.0.0.1", **{v: p for v in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")}}
+        self.env["PATH"] = f"{home}/.local/bin:{self.env['PATH']}"
+
+    def replace(self, text: str) -> str:
+        at = f"127.0.0.1:{self.cs.server_address[1]}"
+        for path, host in HOSTS.items():
+            text = text.replace(f"https://{host}", f"http://{at}/{path}").replace(f"//{host}", f"//{at}/{path}")
+        return text
+
+    def expr(self, v: object) -> str:
+        def one(m: re.Match) -> str:
+            e = m[1]
+            if e.startswith("secrets."):
+                return self.key
+            known = {"github.ref": "refs/heads/main", "runner.temp": self.env["RUNNER_TEMP"], "needs.guard.outputs.version": self.out.get("version", "")}
+            return known[e]  # an expression this file does not know is an error
+        return re.sub(r"\$\{\{\s*(.*?)\s*\}\}", one, str(v))
+
+    def tree(self) -> Path:
+        d = Path(tempfile.mkdtemp(dir=self.tmp))
+        for f in self.files:
+            (d / f).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / f, d / f)
+        for f in SUBSTITUTED:
+            if (d / f).exists():
+                (d / f).write_text(self.replace((d / f).read_text()))
+        return d
+
+    def step(self, step: dict, cwd: Path, job_env: dict, **extra: str) -> bool:
+        raw = {**job_env, **step.get("env", {})}
+        self.proxy.open = "secrets." not in json.dumps(raw)
+        self.proxy.seen.clear()
+        gh = self.tmp / "output"
+        gh.write_text("")
+        env = {**self.env, **{k: self.expr(v) for k, v in raw.items()}, "GITHUB_OUTPUT": str(gh), **extra}
+        p = subprocess.run(["bash", "-e", "-c", self.expr(step["run"])], cwd=cwd / step.get("working-directory", "."), env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=600)
+        self.last = p.stdout
+        self.log += f"--- {step.get('name')}: exit {p.returncode}\n{p.stdout}"
+        self.out |= dict(x.split("=", 1) for x in gh.read_text().splitlines())
+        if not self.proxy.open:
+            self.leaks += [f"{step.get('name')}: {h}" for h in self.proxy.seen]
+        return p.returncode == 0
+
+    def dispatch(self, target: str) -> bool:
+        """Every job before `compat`, in file order (each needs the one before). False at the first red step."""
+        art = self.tmp / "artifacts"
+        for name, job in self.jobs.items():
+            if name == "compat" or not chosen(job, target):
+                continue
+            self.cwd = self.tree()
+            for s in job["steps"]:
+                if not chosen(s, target):
+                    continue
+                w = s.get("with", {})
+                if "run" in s:
+                    if not self.step(s, self.cwd, job.get("env", {})):
+                        return False
+                elif "/upload-artifact@" in s["uses"]:
+                    shutil.copytree(self.cwd / w["path"], art / w["name"], ignore=shutil.ignore_patterns(".*"))
+                elif "/download-artifact@" in s["uses"]:
+                    shutil.copytree(art / w["name"], self.cwd / w["path"])
+        return True
+
+
+def chosen(node: dict, target: str) -> bool:
+    targets = re.findall(r"inputs\.target == '(\w+)'", str(node.get("if", "")))
+    return not targets or target in targets
+
+
+RESULTS: list[bool] = []
+
+
+def check(what: str, ok: object, detail: object = "") -> None:
+    RESULTS.append(bool(ok))
+    print(f"{'PASS' if ok else 'FAIL'} {what}" + (f"\n     {detail}" if not ok and detail else ""))
+
+
+def static(workflow: Path) -> None:
+    doc = yaml.safe_load(workflow.read_text())
+    used = {name: set(re.findall(r"secrets\.\w+|secrets\[|secrets: inherit|github\.token", json.dumps(job))) for name, job in doc["jobs"].items()}
+    check("the only secret is the Cloudsmith key, in the one job that names the environment",
+          {k: v for k, v in used.items() if v} == {"publish": {"secrets.CLOUDSMITH_PUBLISH_API_KEY"}}
+          and [n for n, j in doc["jobs"].items() if "environment" in j] == ["publish"], used)
+    perms = [doc.get("permissions")] + [j["permissions"] for j in doc["jobs"].values() if "permissions" in j]
+    check("no job can ask for an identity token (publishing without a key)", perms == [{"contents": "read"}], perms)
+
+
+def later_public_version_fails() -> None:
+    sys.path.insert(0, str(Path(__file__).parent))
+    old = importlib.import_module("old_readers")
+    py = {"packagetype": "bdist_wheel", "digests": {"sha256": "0"}, "url": "", "filename": "x.whl"}
+    npm = {"dist": {"integrity": "sha512-", "tarball": ""}}
+    old.fetch = lambda url: json.dumps({"releases": {"0.3.0": [py], "0.3.1": [py]}, "versions": {"0.3.0": npm, "0.3.1": npm}}).encode()
+    got = {(t["port"], t["version"]): "error" in t for t in old.py_published() + old.ts_published()}
+    check("the reader check refuses a later version that turns up on PyPI or npm",
+          got == {(p, v): v == "0.3.1" for p in ("python", "ts") for v in ("0.3.0", "0.3.1")}, got)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--workflow", type=Path, default=WORKFLOW)
+    ap.add_argument("--keep", metavar="DIR", type=Path)
+    a = ap.parse_args()
+    version = json.loads((ROOT / "sdk/ts/package.json").read_text())["version"]
+    wheel, sdist, tgz = (f"seam_branchpoint-{version}-py3-none-any.whl", f"seam_branchpoint-{version}.tar.gz", f"seam-branchpoint-{version}.tgz")
+    cached = [row(*PY, v, f"seam_branchpoint-{v}-py3-none-any.whl") for v in ("0.1.0", "0.1.1")]
+    proxy = serve(Proxy, seen=[], open=True)
+
+    def cloudsmith(rows=(), mode=""):
+        return serve(Cloudsmith, rows=[*cached, *rows], blobs={}, writes=[], mode=mode)
+
+    with contextlib.ExitStack() as stack:
+        tmp = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="bp-release-", ignore_cleanup_errors=True)))
+        static(a.workflow)
+        later_public_version_fails()
+
+        cs = cloudsmith()
+        r = Run(a.workflow, cs, proxy, tmp)
+        ok = r.dispatch("both")
+        check("no step that has a secret reaches any host but Cloudsmith", not r.leaks, r.leaks)
+        check(f"both packages build as {version}, install from the built files, and are uploaded", ok, r.log[-3000:])
+        want = [("/py" + REPO, wheel), ("/py" + REPO, sdist), (f"/npm{REPO}{TS[1]}", tgz)]
+        got = [(urllib.parse.unquote(p), f) for p, f in cs.writes]
+        check("exactly the wheel, the sdist and the tarball arrive, at zer07labs/internal", got == want, got)
+        if ok:
+            kept = {m["file"] for m in json.loads((r.cwd / "published/manifest.json").read_text())}
+            check("the release is fetched back; cached copies of older versions are not",
+                  kept == {f"python-{version}/{wheel}", f"ts-{version}/{tgz}"}, kept)
+            if a.keep:
+                shutil.copytree(r.cwd / "published", a.keep)
+        holders = [str(p) for p in r.tmp.rglob("*") if p.is_file() and KEY.encode() in p.read_bytes()]
+        check("the key is in no file and no output", not holders and KEY not in r.log, holders)
+        if not ok or "publish" not in r.jobs:
+            print("\nthe rest needs a publish job that went through")
+            return 1
+
+        dist, leaks = r.tmp / "artifacts/dist", []
+        steps = {t: next(s for s in r.jobs["publish"]["steps"] if "run" in s and chosen(s, t) and not chosen(s, "check")) for t in ("python", "npm")}
+
+        def attempt(target: str, cs, **kw) -> tuple[bool, "Run"]:
+            """One upload step by itself, with the files that were built."""
+            one = Run(a.workflow, cs, proxy, tmp, key=kw.pop("key", KEY))
+            one.env["PATH"] = r.env["PATH"]  # twine
+            one.out["version"] = version
+            d = one.tree()
+            shutil.copytree(dist, d / "dist")
+            done = one.step(steps[target], d, r.jobs["publish"].get("env", {}), **kw)
+            leaks.extend(one.leaks)
+            return done, one
+
+        for t in ("python", "npm"):
+            before = len(cs.writes)
+            done, one = attempt(t, cs)
+            check(f"{t}: a version that exists is refused before any upload",
+                  not done and len(cs.writes) == before and f"{version} is already on Cloudsmith" in one.last, one.last[-800:])
+            for what, server, kw, say in (
+                ("the last public version", cloudsmith(), {"VERSION": "0.3.0"}, "not newer than 0.3.0"),
+                ("a pre-release", cloudsmith(), {"VERSION": "0.4.0rc1"}, "not a plain X.Y.Z"),
+                ("an error answer", cloudsmith(mode="error"), {}, "503"),
+                ("an answer without a count", cloudsmith(mode="no count"), {}, "unexpected answer"),
+                ("a short answer", cloudsmith(mode="short"), {}, "incomplete answer"),
+                ("a wrong key", cloudsmith(), {"key": "wrong"}, "401"),
+                ("no key", cloudsmith(), {"key": ""}, "empty or not set"),
+            ):
+                done, one = attempt(t, server, **kw)
+                check(f"{t}: {what} stops it, nothing uploaded", not done and not server.writes and say in one.last, one.last[-800:])
+        check("those attempts reached no other host either", not leaks, leaks)
+
+        cs2 = cloudsmith()
+        r2 = Run(a.workflow, cs2, proxy, tmp)
+        for s in r2.jobs["publish"]["steps"]:
+            if "fetch --dir" in s.get("run", ""):
+                s["run"] = s["run"].replace("--wait 600", "--wait 0")
+        check("target `check` uploads nothing, and fails while the release is not there",
+              not r2.dispatch("check") and not cs2.writes and "is not ready on Cloudsmith for: python, ts" in r2.last, r2.last[-800:])
+
+    print(f"\n{'PASS' if all(RESULTS) else 'FAIL'}: {sum(RESULTS)} of {len(RESULTS)} checks")
+    return 0 if all(RESULTS) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

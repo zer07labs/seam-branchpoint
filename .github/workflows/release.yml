@@ -1,16 +1,24 @@
-# Publishes the SDKs: seam-branchpoint (PyPI, sdk/python) and @zer07labs/seam-branchpoint (npm, sdk/ts).
-# Dispatch only, from main; the PR that changed the tree already ran the full gate (ci.yml). Each registry job
-# refuses a version that is already published, and the versions in the four places that carry one must agree.
-# Tokens are secrets and never echoed. npm publishes with provenance (needs a public repo and id-token).
+# Publishes the SDKs to Seam's package repository on Cloudsmith, and nowhere else: seam-branchpoint (sdk/python) and
+# @zer07labs/seam-branchpoint (sdk/ts). Nothing is published on PyPI or npm; 0.3.0 was the last release there.
+# Dispatch only, from main; the PR that changed the tree already ran the full gate (ci.yml).
+#
+#   guard    the four places that carry a version must agree
+#   build    both packages, each installed from the built file and imported; has no key
+#   publish  ask Cloudsmith whether the version exists (yes, or no clear answer: stop), upload the built files, and
+#            fetch the release back. `target: check` only fetches, to repeat `compat` after an upload that went through
+#   compat   probe the release with every earlier one; has no key
+#
+# The key belongs to the environment `cloudsmith`, which only `publish` names. That job runs no code of the package or
+# of its build. tests/compat/test_release.py runs these steps against a stand-in for Cloudsmith.
 name: release
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: "Registries to publish to"
+        description: "Packages to publish; check publishes nothing"
         required: true
         type: choice
-        options: [both, pypi, npm]
+        options: [both, python, npm, check]
 permissions:
   contents: read
 concurrency:
@@ -40,70 +48,102 @@ jobs:
           if [ -z "$py" ] || [ "$py" != "$pyi" ] || [ "$py" != "$ts" ] || [ "$ts" != "$tsi" ]; then
             echo "::error::version strings disagree"; exit 1; fi
           echo "version=$py" >> "$GITHUB_OUTPUT"
-  pypi:
+  build:
     needs: guard
-    if: inputs.target == 'both' || inputs.target == 'pypi'
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.guard.outputs.version }}
     steps:
       - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
       - uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
-      - name: Refuse a version that is already on PyPI
-        env:
-          VERSION: ${{ needs.guard.outputs.version }}
-        run: |
-          code=$(curl -s -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/seam-branchpoint/$VERSION/json")
-          if [ "$code" = "200" ]; then echo "::error::seam-branchpoint $VERSION is already on PyPI"; exit 1; fi
-          if [ "$code" != "404" ]; then echo "::error::PyPI lookup returned $code"; exit 1; fi
-      - name: Build
-        working-directory: sdk/python
-        run: uv build --out-dir dist
-      - name: Smoke-test the wheel
-        working-directory: sdk/python
-        run: uv run --isolated --no-project --with dist/*.whl python -c 'import seam_branchpoint as s; print(s.__version__)'
-      - name: Publish
-        working-directory: sdk/python
-        env:
-          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
-        run: uv publish dist/*
-  npm:
-    needs: guard
-    if: inputs.target == 'both' || inputs.target == 'npm'
-    # npm accepts a provenance statement only from a GitHub-hosted runner (it refuses "self-hosted", which is how
-    # Blacksmith runners report), so this one job runs GitHub-hosted. The repo is public: those minutes are not billed.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.18"
-          registry-url: "https://registry.npmjs.org"
-      - name: Refuse a version that is already on npm
-        env:
-          VERSION: ${{ needs.guard.outputs.version }}
+      - name: Build the Python package, install the wheel, import it
         run: |
-          if npm view "@zer07labs/seam-branchpoint@$VERSION" version 2>/dev/null | grep -q .; then
-            echo "::error::@zer07labs/seam-branchpoint $VERSION is already on npm"; exit 1; fi
-      - name: Install
-        working-directory: sdk/ts
-        run: npm ci
-      - name: Publish
-        working-directory: sdk/ts
+          uv build --out-dir dist/python sdk/python
+          got=$(uv run --isolated --no-project --with "dist/python/seam_branchpoint-$VERSION-py3-none-any.whl" \
+            python -I -c 'import seam_branchpoint as s; print(s.__version__)')
+          if [ "$got" != "$VERSION" ]; then echo "::error::the wheel says $got, expected $VERSION"; exit 1; fi
+      - name: Build the npm package, install the tarball, import it
+        run: |
+          mkdir -p dist/npm
+          npm --prefix sdk/ts ci
+          (cd sdk/ts && npm pack --pack-destination ../../dist/npm)
+          tgz="$PWD/dist/npm/zer07labs-seam-branchpoint-$VERSION.tgz"
+          cd "$(mktemp -d)"
+          echo '{"private": true, "type": "module"}' > package.json
+          npm install --ignore-scripts --no-audit --no-fund "$tgz"
+          got=$(node -e 'import("@zer07labs/seam-branchpoint").then((s) => console.log(s.VERSION))')
+          if [ "$got" != "$VERSION" ]; then echo "::error::the tarball says $got, expected $VERSION"; exit 1; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: [guard, build]
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 25
+    environment: cloudsmith
+    env:
+      VERSION: ${{ needs.guard.outputs.version }}
+    steps:
+      - uses: useblacksmith/checkout@25227e61ff9dafe400e22fa487b673eac4e4409a # v1
+      - uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22.18"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist
+          path: dist
+      # Fixed version, and no dependency newer than the date: what runs beside the key does not change by itself.
+      - name: Install twine
+        run: uv tool install --exclude-newer 2026-12-01 twine==7.0.0
+      - name: Python - refuse a version that exists, then upload
+        if: inputs.target == 'both' || inputs.target == 'python'
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public --provenance
+          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
+          TWINE_USERNAME: token
+          TWINE_PASSWORD: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
+        run: |
+          python3 tests/compat/cloudsmith.py absent --port python --version "$VERSION"
+          twine upload --non-interactive --disable-progress-bar \
+            --repository-url https://python.cloudsmith.io/zer07labs/internal/ \
+            "dist/python/seam_branchpoint-$VERSION-py3-none-any.whl" "dist/python/seam_branchpoint-$VERSION.tar.gz"
+      # The registry is set three times over (here for the package and for its scope, and in its publishConfig), so no
+      # default can send the upload to npmjs.org. npm fills in the key itself; it is never written to a file.
+      - name: npm - refuse a version that exists, then upload
+        if: inputs.target == 'both' || inputs.target == 'npm'
+        env:
+          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
+          NPM_CONFIG_USERCONFIG: ${{ runner.temp }}/npmrc
+        run: |
+          python3 tests/compat/cloudsmith.py absent --port ts --version "$VERSION"
+          # shellcheck disable=SC2016
+          echo '//npm.cloudsmith.io/zer07labs/internal/:_authToken=${CLOUDSMITH_API_KEY}' > "$NPM_CONFIG_USERCONFIG"
+          npm publish "./dist/npm/zer07labs-seam-branchpoint-$VERSION.tgz" --ignore-scripts --access restricted \
+            --registry https://npm.cloudsmith.io/zer07labs/internal/ \
+            --@zer07labs:registry=https://npm.cloudsmith.io/zer07labs/internal/
+      # Waits until both packages are there, so after `python` or `npm` alone this fails until the other half is out.
+      - name: Fetch the releases back
+        env:
+          CLOUDSMITH_API_KEY: ${{ secrets.CLOUDSMITH_PUBLISH_API_KEY }}
+        run: python3 tests/compat/cloudsmith.py fetch --dir published --require "$VERSION" --wait 600
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: published
+          path: published
+          if-no-files-found: error
+          retention-days: 7
   # After publishing, the new release probes itself as published, with every earlier one: no published reader may
-  # assign a lifecycle-owned (`assigner: decision_api`) experiment (tests/compat/README.md; IP §4.4, L1-D). It
-  # requires the version in BOTH registries, so a single-target dispatch fails here until the other half is published;
-  # it is skipped when a publish job fails, so the half that did publish is probed by the re-dispatch.
-  # Reads public registries only; no secret, no write.
+  # assign a lifecycle-owned (`assigner: decision_api`) experiment (tests/compat/README.md; IP §4.4, L1-D).
+  # It runs the downloaded packages, so it has no key.
   compat:
-    needs: [guard, pypi, npm]
-    if: ${{ !cancelled() && needs.guard.result == 'success' && needs.pypi.result != 'failure' && needs.npm.result != 'failure' }}
+    needs: [guard, publish]
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
@@ -112,7 +152,11 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22.18"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: published
+          path: published
       - name: Every published reader refuses decision_api
         env:
           VERSION: ${{ needs.guard.outputs.version }}
-        run: uv run --script tests/compat/old_readers.py --no-head --require "$VERSION" --wait 600
+        run: uv run --script tests/compat/old_readers.py --no-head --cloudsmith published --require "$VERSION"

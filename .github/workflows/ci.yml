@@ -135,6 +135,8 @@ jobs:
           npm run test:unit
       - name: cross-SDK conformance
         run: uv run --script tests/conformance/conformance.py
+      - name: release dry run - Cloudsmith only, an existing version is refused (publishes nothing)
+        run: uv run --script tests/compat/test_release.py
 
   # Perf is split by language because the two SDKs want different hosts (measured on PR #6, bounds unchanged):
   # Python's evaluate thread and signing worker compete for cores, so it needs a bigger box: Blacksmith 2 vCPU

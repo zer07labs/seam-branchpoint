@@ -7,14 +7,17 @@ experiment whose assigner is `decision_api` — fail-closed, never assigned, no 
 
     uv run --script tests/compat/old_readers.py               # all published versions + HEAD; exit 1 on any failure
     uv run --script tests/compat/old_readers.py --self-test   # the probes must be able to fail: exit 0 only if EVERY row fails
-    uv run --script tests/compat/old_readers.py --no-head --require 0.3.0   # after a release (release.yml)
+    uv run --script tests/compat/old_readers.py --no-head --cloudsmith DIR --require 0.3.1   # after a release (release.yml)
 
-Needs network (PyPI, npm), uv and Node >= 22.18; run from the repo root. Versions come from the registries, so a new
-release is covered without editing this file. Placeholders (no reader in them) are skipped by name; any other version
+Needs network (PyPI, npm), uv and Node >= 22.18; run from the repo root. Each version has one source: up to 0.3.0 the
+public registries, every later one Cloudsmith, as files that `cloudsmith.py fetch` left in DIR. Without `--cloudsmith`
+the later ones are NOT checked, and the verdict says so. A later version on a public registry FAILS: nothing is
+published there any more, so it is not ours. Versions are listed, not written down here, so a new release is covered
+without editing this file. Placeholders (no reader in them) are skipped by name; any other version
 that cannot be fetched, verified or installed FAILS. A yanked version is still in the field and is probed. Each
 artifact's registry digest is printed with its rows. Downloaded code runs only through the probes in this directory
 (Python with `-I`, in an isolated uv environment; npm tarballs extracted into a fresh temp dir, integrity-checked
-first, lifecycle scripts never run). Nothing here needs a credential.
+first, lifecycle scripts never run). Nothing here needs or reads a credential.
 """
 
 from __future__ import annotations
@@ -25,15 +28,15 @@ import hashlib
 import io
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
-import time
 import urllib.request
 from pathlib import Path
+
+from cloudsmith import LAST_PUBLIC, vkey
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -59,13 +62,21 @@ def fetch(url: str) -> bytes:
         raise CheckError(f"fetch {url}: {e}") from e
 
 
-def vkey(v: str) -> tuple:
-    """Sort key for semver (`0.1.0-stage`) and PEP 440 (`0.3.0rc1`, `0.3.0.dev0`) strings: release before its suffix-less
-    successor is not needed here, only a total, crash-free order."""
-    m = re.match(r"(\d+)\.(\d+)\.(\d+)(.*)", v)
-    if not m:
-        return (-1, -1, -1, v)
-    return (int(m[1]), int(m[2]), int(m[3]), (1, "") if not m[4] else (0, m[4]))
+def not_ours(port: str, v: str) -> dict:
+    return {"port": port, "version": v, "error": f"on a public registry, but nothing after {LAST_PUBLIC} is published there"}
+
+
+def cloudsmith_published(folder: Path) -> list[dict]:
+    """What `cloudsmith.py fetch` left: checked files, each newer than the last public release."""
+    try:
+        rows = json.loads((folder / "manifest.json").read_text())
+    except (OSError, ValueError) as e:
+        raise CheckError(f"{folder}/manifest.json: {e}") from e
+    return [{"port": m["port"], "version": m["version"], "digest": m["digest"], "path": str(folder / m["file"])} for m in rows]
+
+
+def blob_of(t: dict, url_key: str) -> bytes:
+    return Path(t["path"]).read_bytes() if "path" in t else fetch(t[url_key])
 
 
 def run(cmd: list[str], cwd: Path | None = None, timeout: int = 600) -> subprocess.CompletedProcess:
@@ -78,6 +89,9 @@ def py_published() -> list[dict]:
     for v, files in meta["releases"].items():
         if v in PLACEHOLDERS["python"]:
             out.append({"port": "python", "version": v, "skip": "placeholder (name reservation, no reader)"})
+            continue
+        if vkey(v) > vkey(LAST_PUBLIC):
+            out.append(not_ours("python", v))
             continue
         wheels = [f for f in files if f["packagetype"] == "bdist_wheel"]
         if not wheels:
@@ -95,6 +109,9 @@ def ts_published() -> list[dict]:
     for v, m in meta["versions"].items():
         if v in PLACEHOLDERS["ts"]:
             out.append({"port": "ts", "version": v, "skip": "placeholder (name reservation, no reader)"})
+            continue
+        if vkey(v) > vkey(LAST_PUBLIC):
+            out.append(not_ours("ts", v))
             continue
         out.append({"port": "ts", "version": v, "digest": m["dist"]["integrity"], "tarball": m["dist"]["tarball"],
                     "deprecated": bool(m.get("deprecated"))})
@@ -190,25 +207,22 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--self-test", action="store_true", help="expect every row to fail (probes must be able to fail)")
     ap.add_argument("--no-head", action="store_true", help="published versions only")
-    ap.add_argument("--require", metavar="VERSION", help="fail unless VERSION is published in both registries")
-    ap.add_argument("--wait", metavar="SECONDS", type=int, default=0,
-                    help="with --require: poll the registries up to this long for VERSION to appear (publish lag)")
+    ap.add_argument("--require", metavar="VERSION", help="fail unless VERSION is among the published ones, for both packages")
+    ap.add_argument("--cloudsmith", metavar="DIR", type=Path,
+                    help=f"files that `cloudsmith.py fetch` downloaded: every release after {LAST_PUBLIC}")
     ap.add_argument("--json", metavar="PATH", help="also write the summary as JSON")
     a = ap.parse_args()
 
     errors: list[str] = []
-    deadline = time.monotonic() + max(a.wait, 0)
-    while True:
-        try:
-            targets: list[dict] = py_published() + ts_published()
-        except CheckError as e:
-            print(f"FAIL registry: {e}")
-            return 1
-        missing = [p for p in ("python", "ts") if a.require and not any(
-            t["port"] == p and t["version"] == a.require and "error" not in t for t in targets)]
-        if not missing or time.monotonic() >= deadline:
-            break
-        time.sleep(15)
+    try:
+        targets: list[dict] = py_published() + ts_published()
+        if a.cloudsmith:
+            targets += cloudsmith_published(a.cloudsmith)
+    except CheckError as e:
+        print(f"FAIL registry: {e}")
+        return 1
+    missing = [p for p in ("python", "ts") if a.require and not any(
+        t["port"] == p and t["version"] == a.require and "error" not in t for t in targets)]
     errors += [f"{p} {a.require} is not published" for p in missing]
     if not a.no_head:
         hp, ht = head_versions()
@@ -232,10 +246,10 @@ def main() -> int:
                     if t.get("head"):
                         spec = str(build_head_python(work))
                     else:  # install the exact bytes whose registry digest was checked, not a name uv resolves
-                        blob = fetch(t["url"])
+                        blob = blob_of(t, "url")
                         if f"sha256:{hashlib.sha256(blob).hexdigest()}" != t["digest"]:
                             raise CheckError("wheel sha256 mismatch")
-                        whl = work / "py" / t["version"] / Path(t["filename"]).name
+                        whl = work / "py" / t["version"] / Path(t.get("path") or t["filename"]).name
                         whl.parent.mkdir(parents=True)
                         whl.write_bytes(blob)
                         spec = str(whl)
@@ -247,8 +261,12 @@ def main() -> int:
                     if t.get("head"):
                         pkg = build_head_ts(work)
                     else:
-                        blob = fetch(t["tarball"])
-                        verify_integrity(blob, t["digest"])
+                        blob = blob_of(t, "tarball")
+                        if "path" in t:
+                            if f"sha256:{hashlib.sha256(blob).hexdigest()}" != t["digest"]:
+                                raise CheckError("tarball sha256 mismatch")
+                        else:
+                            verify_integrity(blob, t["digest"])
                         pkg = extract(blob, work / f"ts-{t['version']}")
                     rows = probe_ts(pkg, t["version"], a.self_test)
             except (CheckError, subprocess.TimeoutExpired, OSError) as e:
@@ -261,7 +279,7 @@ def main() -> int:
                 print(f"{r['status']} {label} {r['layer']:<13} {note}".rstrip())
             if t.get("digest"):
                 print(f"     {label} digest {t['digest']}{' (yanked)' if t.get('yanked') else ''}")
-            results.append({**{k: v for k, v in t.items() if k not in ("tarball", "url", "filename")}, "rows": rows})
+            results.append({**{k: v for k, v in t.items() if k not in ("tarball", "url", "filename", "path")}, "rows": rows})
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
@@ -278,7 +296,9 @@ def main() -> int:
     else:
         ok = bool(probed) and not errors and all(r["status"] == "PASS" for r in rows)
         verdict = "PASS" if ok else "FAIL"
-    summary = {"verdict": verdict, "self_test": a.self_test, "errors": errors,
+    if not a.cloudsmith:
+        verdict += f" (releases after {LAST_PUBLIC} NOT checked: no --cloudsmith)"
+    summary = {"verdict": verdict, "self_test": a.self_test, "cloudsmith_checked": bool(a.cloudsmith), "errors": errors,
                "probed": [{"port": x["port"], "version": x["version"], "head": x.get("head", False),
                            "digest": x.get("digest"), "layers": {r["layer"]: r["status"] for r in x["rows"]}}
                           for x in probed],

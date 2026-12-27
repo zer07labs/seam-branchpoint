@@ -1,0 +1,164 @@
+"""Ask Cloudsmith about this package, and fetch it from there. Standard library only.
+
+    python3 tests/compat/cloudsmith.py absent --port python --version 0.3.1   # exit 0 only if it is surely not there
+    python3 tests/compat/cloudsmith.py fetch --dir DIR --require 0.3.1 --wait 600
+
+Each version has ONE source. Up to LAST_PUBLIC that is PyPI or npm; every later one is on Cloudsmith only. The
+Cloudsmith repository also passes public packages through, so its copies of older versions are ignored here.
+
+Needs CLOUDSMITH_API_KEY. This is the only file that sees the key besides the upload tools. It never runs package
+code: `fetch` leaves checked files and a manifest that `old_readers.py --cloudsmith DIR` reads without a key.
+Any answer other than a complete one (an error, a missing count, a short list) stops with exit 1.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+API = "https://api.cloudsmith.io/v1/packages/zer07labs/internal/"
+FILES = "https://dl.cloudsmith.io/"  # the only host, besides API, that is ever sent the key
+PACKAGES = {"python": ("python", "seam-branchpoint"), "ts": ("npm", "@zer07labs/seam-branchpoint")}
+LAST_PUBLIC = "0.3.0"
+PAGE = 100
+
+
+class CloudsmithError(Exception):
+    """No complete answer: always a stop, never read as "not there"."""
+
+
+def vkey(v: str) -> tuple:
+    """Sort key for semver (`0.1.0-stage`) and PEP 440 (`0.3.0rc1`, `0.3.0.dev0`) strings: total and crash-free, a
+    pre-release before its release."""
+    m = re.match(r"(\d+)\.(\d+)\.(\d+)(.*)", v)
+    if not m:
+        return (-1, -1, -1, (0, v))
+    return (int(m[1]), int(m[2]), int(m[3]), (1, "") if not m[4] else (0, m[4]))
+
+
+def get(url: str) -> tuple[bytes, dict]:
+    key = os.environ.get("CLOUDSMITH_API_KEY", "")
+    if not key:
+        raise CloudsmithError("CLOUDSMITH_API_KEY is empty or not set")
+    if not url.startswith((API, FILES)):
+        raise CloudsmithError(f"refusing to send the key to {url}")
+    req = urllib.request.Request(url, headers={"User-Agent": "seam-branchpoint-release"})
+    req.add_unredirected_header("X-Api-Key", key)  # a redirect target never gets it
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            if r.status != 200:
+                raise CloudsmithError(f"{url}: status {r.status}")
+            return r.read(), {k.lower(): v for k, v in r.headers.items()}
+    except (OSError, ValueError) as e:  # URLError and HTTPError are OSErrors; the message holds no header
+        raise CloudsmithError(f"{url}: {e}") from None
+
+
+def stored(port: str) -> list[dict]:
+    """Every file of this package on Cloudsmith, whatever its state."""
+    fmt, name = PACKAGES[port]
+    query = urllib.parse.quote(f"name:^{name}$ AND format:{fmt}")
+    out: list[dict] = []
+    page = 1
+    while True:
+        body, headers = get(f"{API}?query={query}&page_size={PAGE}&page={page}")
+        try:
+            rows = json.loads(body)
+            total, pages = int(headers["x-pagination-count"]), int(headers["x-pagination-pagetotal"])
+            if not isinstance(rows, list) or any(r["name"] != name or r["format"] != fmt or not r["version"] for r in rows):
+                raise ValueError("rows of another package")
+        except (KeyError, TypeError, ValueError) as e:
+            raise CloudsmithError(f"unexpected answer for {name}: {e!r}") from None
+        out += rows
+        if page >= pages:
+            break
+        page += 1
+    if len(out) != total:
+        raise CloudsmithError(f"incomplete answer for {name}: {len(out)} of {total}")
+    return out
+
+
+def absent(port: str, version: str) -> None:
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise CloudsmithError(f"{version} is not a plain X.Y.Z version")
+    if vkey(version) <= vkey(LAST_PUBLIC):
+        raise CloudsmithError(f"{version} is not newer than {LAST_PUBLIC}, the last public release")
+    if any(r["version"] == version for r in stored(port)):
+        raise CloudsmithError(f"{PACKAGES[port][1]} {version} is already on Cloudsmith")
+
+
+def later_files(port: str) -> dict[str, dict]:
+    """version → its installable file (wheel or npm tarball), for every version newer than LAST_PUBLIC."""
+    out: dict[str, dict] = {}
+    for r in stored(port):
+        if vkey(r["version"]) <= vkey(LAST_PUBLIC):
+            continue
+        out.setdefault(r["version"], {})
+        if r["filename"].endswith(".whl" if port == "python" else ".tgz"):
+            out[r["version"]] = r
+    return out
+
+
+def ready(row: dict | None) -> bool:
+    return bool(row and row.get("status_str") == "Completed" and row.get("is_downloadable"))
+
+
+def fetch(dest: Path, require: str, wait: int) -> None:
+    deadline = time.monotonic() + wait
+    while True:
+        found = {port: later_files(port) for port in PACKAGES}
+        missing = [port for port in PACKAGES if not ready(found[port].get(require))]
+        if not missing:
+            break
+        if time.monotonic() >= deadline:
+            raise CloudsmithError(f"{require} is not ready on Cloudsmith for: {', '.join(missing)}")
+        time.sleep(15)
+    manifest = []
+    for port, versions in found.items():
+        for version, row in versions.items():
+            if not ready(row):
+                raise CloudsmithError(f"{port} {version} is on Cloudsmith but can't be fetched")
+            blob, _ = get(row["cdn_url"])
+            sha = hashlib.sha256(blob).hexdigest()
+            if sha != row["checksum_sha256"]:
+                raise CloudsmithError(f"{port} {version}: sha256 mismatch")
+            name = f"{port}-{version}/{Path(row['filename']).name}"
+            (dest / name).parent.mkdir(parents=True)
+            (dest / name).write_bytes(blob)
+            manifest.append({"port": port, "version": version, "file": name, "digest": f"sha256:{sha}"})
+    (dest / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    print(f"fetched {', '.join(m['port'] + ' ' + m['version'] for m in manifest)}")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("absent", help="exit 0 only if VERSION is surely not published yet")
+    a.add_argument("--port", choices=PACKAGES, required=True)
+    a.add_argument("--version", required=True)
+    f = sub.add_parser("fetch", help=f"download every version newer than {LAST_PUBLIC}")
+    f.add_argument("--dir", type=Path, required=True, help="a new or empty folder")
+    f.add_argument("--require", metavar="VERSION", required=True, help="wait for VERSION in both packages")
+    f.add_argument("--wait", metavar="SECONDS", type=int, default=0)
+    args = ap.parse_args()
+    try:
+        if args.cmd == "absent":
+            absent(args.port, args.version)
+            print(f"{PACKAGES[args.port][1]} {args.version} is not published yet")
+        else:
+            fetch(args.dir, args.require, args.wait)
+    except CloudsmithError as e:
+        print(f"::error::{e}")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
