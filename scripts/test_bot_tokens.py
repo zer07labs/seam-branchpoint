@@ -165,7 +165,7 @@ def triggers(files):
     """What starts each workflow in which a job holds a key that writes or its own token may write, in the form of TRIGGERS."""
     started = {}
     for file in {where.split()[0] for where in writers(files)} | {f for f, doc, _, job in jobs(files) if token_writes(doc, job)}:
-        on = files[file].get(True)  # YAML 1.1 reads the key `on` as true
+        on = files[file].get(True, files[file].get("on"))  # YAML 1.1 reads the key `on` as true, and "on" as text
         on = on if isinstance(on, dict) else dict.fromkeys([on] if isinstance(on, str) else on or [])
         started[file] = {k: None if k == "workflow_dispatch" else v for k, v in on.items()}
     return started
@@ -260,6 +260,9 @@ class OurWorkflows(unittest.TestCase):
 
     def test_jobs_with_a_key_take_only_the_listed_actions_and_no_cache(self):
         self.assertEqual(source_faults(self.files), [])
+
+    def test_no_job_has_a_token_of_its_own_that_writes(self):
+        self.assertEqual([f"{file} {name}" for file, doc, name, job in jobs(self.files) if token_writes(doc, job)], [])
 
     def test_no_pull_request_starts_a_job_with_a_key(self):
         self.assertEqual(triggers(self.files), TRIGGERS)
@@ -366,7 +369,7 @@ class TheRules(unittest.TestCase):
                          ({"pull_request_target": {"types": ["opened"]}}, {"pull_request_target": {"types": ["opened"]}})):
             with self.subTest(on=on):
                 key = {True: on, "permissions": {}, "jobs": {"j": {"steps": [{"run": "x", "env": {"K": "${{ secrets.NEW }}"}}]}}}
-                token = {True: on, "permissions": {"contents": "write"}, "jobs": {"j": {"steps": []}}}
+                token = {"on": on, "permissions": {"contents": "write"}, "jobs": {"j": {"steps": []}}}
                 plain = {True: on, "permissions": {"contents": "read"}, "jobs": {"j": {"steps": []}}}
                 self.assertEqual(triggers({"key.yml": key, "token.yml": token, "plain.yml": plain}), {"key.yml": seen, "token.yml": seen})
 
