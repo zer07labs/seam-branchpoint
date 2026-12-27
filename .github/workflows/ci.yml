@@ -71,6 +71,8 @@ jobs:
           python3 tests/repo/no_plan_files.py
       - name: path filter - what a docs-only change may skip
         run: uv run --script scripts/test_ci_changes.py
+      - name: keys - each stands only in the step that uses it, with exactly the rights it needs
+        run: uv run --script scripts/test_bot_tokens.py
       - name: buf lint + format
         run: |
           buf lint

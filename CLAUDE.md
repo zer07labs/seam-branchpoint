@@ -9,6 +9,7 @@ No planning files here (plans, decision and progress logs): CI refuses them (`te
 ```
 python3 tests/repo/no_plan_files.py --self-test && python3 tests/repo/no_plan_files.py
 uv run --script scripts/test_ci_changes.py    # what a docs-only pull request may skip in CI
+uv run --script scripts/test_bot_tokens.py    # which workflow step may use which key, with which rights
 buf lint && buf format --diff --exit-code
 uv run --script tests/contract/test_proto_shape.py --self-test   # projection shape + salt nondisclosure (spec §11)
 (cd contract/golden/branchpoint && shasum -a 256 -c SHA256SUMS) && (cd contract/golden/branchpoint-sdk && shasum -a 256 -c SHA256SUMS)
