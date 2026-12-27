@@ -22,11 +22,11 @@ The cost rules for this repo's Actions, written during the initial CI-cost pass 
 
 ## Rules applied
 
-1. **One job for the whole suite.** Each job is billed rounded up to the minute. The suite (buf, actionlint, both
-   reference `--check` runs, both test suites, SHA256SUMS) takes seconds, so splitting it would multiply the bill
-   with no gain in feedback time.
-2. **The smallest runner that fits.** The 2-vCPU Blacksmith label is the smallest the org uses. No measured need
-   justifies the 4-vCPU label.
+1. **One job for everything but perf.** Each job is billed rounded up to the minute. `contract gate` takes 2 to 3
+   minutes in all, so splitting it would raise the bill for little gain in feedback time. The perf tests are separate
+   jobs because they need another runner (see the perf section below).
+2. **The smallest runner that fits.** The 2-vCPU Blacksmith label is the smallest the org uses. Only the perf gates have
+   a measured need for more, and they run on 8 vCPU.
 3. **Concurrency with cancel-in-progress on PRs.** A new push to a PR cancels the run it supersedes. The group is
    keyed by event and ref, so queue runs and manual runs are never cancelled.
 4. **A docs-only change starts no 8-vCPU job.** `changes` runs `scripts/ci_changes.py` on every pull request and queue
@@ -44,8 +44,8 @@ The cost rules for this repo's Actions, written during the initial CI-cost pass 
 
 ## Estimate
 
-About 1 billed minute per PR push on the smallest runner. At a few pushes per PR that is a few minutes per PR,
-with no recurring or scheduled spend.
+About 12 2-vCPU-equivalent minutes per PR push, of which 8 are the two perf gates, and about 4 for a push to a
+docs-only PR. There is no recurring or scheduled spend.
 
 ## SDK suites update (2026-11-08)
 
@@ -83,7 +83,7 @@ stopped the merge. Two changes:
     (`Signer.signAsync`), so a bigger host spends its spare cores on signing. Measured locally (Node 22.18, Linux,
     paced sweep): main topped out at ~27k/s with drops at 30k; the fix sustained 30k/s with zero drops and ~33–39k/s
     peak. The bound is unchanged.
-  - Cost: two 8-vCPU minutes per push.
+  - Cost: two 8-vCPU minutes per push, none for a docs-only PR (rule 4).
 - **Ruleset `main` (repo settings, not in git).** It requires a pull request plus the `contract gate` and `perf gate (python)`
   checks, and `perf gate (ts)` again since #7 landed (it was advisory until then, owner option A), and it blocks deletion and force-push. It has no bypass actors, so `gh pr merge` refuses a red or pending
   PR, and auto-merge (now enabled) waits for green. Every suite job reports on every run, the perf gates as skipped for a
