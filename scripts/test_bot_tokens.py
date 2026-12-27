@@ -49,6 +49,9 @@ WRITERS = {
     },
 }
 
+# The environment that gives each of these jobs its keys.
+ENVIRONMENTS = {"golden-dispatch.yml notify-hub": "bot", "release.yml publish": "cloudsmith"}
+
 # What starts a workflow in which a job holds a key that writes.
 TRIGGERS = {
     "golden-dispatch.yml": {"push": {"branches": ["main"]}, "workflow_dispatch": None},
@@ -255,8 +258,10 @@ class OurWorkflows(unittest.TestCase):
     def test_each_key_that_writes_stands_only_where_it_is_listed(self):
         self.assertEqual(writers(self.files), WRITERS)
 
-    def test_only_the_job_that_names_the_environment_gets_the_cloudsmith_key(self):
-        self.assertEqual(self.files["release.yml"]["jobs"]["publish"]["environment"], "cloudsmith")
+    def test_each_job_with_a_key_takes_it_from_its_environment_and_no_other_job_names_one(self):
+        self.assertEqual({f"{file} {name}": job["environment"] for file, _, name, job in jobs(self.files) if "environment" in job},
+                         ENVIRONMENTS)
+        self.assertEqual(ENVIRONMENTS.keys(), WRITERS.keys())
 
     def test_jobs_with_a_key_take_only_the_listed_actions_and_no_cache(self):
         self.assertEqual(source_faults(self.files), [])
