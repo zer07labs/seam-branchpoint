@@ -5,17 +5,58 @@ experiments**: the SDK assigns variants locally (`bpa1` buckets over a CP-signed
 hash-chained receipts that the Seam collector verifies.
 
 The contract, golden vectors, SDK cores and OpenFeature providers (`sdk/python`, `sdk/ts`) are available;
-the current SDK release, **0.3.0**, is published on PyPI and npm.
+the current SDK release is **0.3.1**.
 
 ## Names
 
-| Registry | Name | Status |
+| Kind | Name | Status |
 |---|---|---|
-| PyPI | `seam-branchpoint` (import `seam_branchpoint`) | 0.3.0 published: SDK core and optional OpenFeature/OTel extras |
-| npm | `@zer07labs/seam-branchpoint` | 0.3.0 published: SDK core and OpenFeature/OTel integration |
+| Python | `seam-branchpoint` (import `seam_branchpoint`) | 0.3.1: SDK core and optional OpenFeature/OTel extras |
+| npm | `@zer07labs/seam-branchpoint` | 0.3.1: SDK core and OpenFeature/OTel integration |
 | Buf (BSR) | `buf.build/zer07labs/branchpoint` | module `branchpoint.v1` |
 
 The OpenFeature providers ship as `seam_branchpoint.openfeature` and `@zer07labs/seam-branchpoint/openfeature`.
+
+## Where the packages are
+
+| Release | Python | npm |
+|---|---|---|
+| 0.3.1 and later | Seam's private package repository on Cloudsmith | the same |
+| 0.3.0 and earlier | PyPI | npmjs.org |
+
+Nothing after 0.3.0 is published on PyPI or npm. The Cloudsmith repository is for Seam's own projects; everybody else
+uses 0.3.0 from the public registries, or builds from this source.
+
+For Seam's own projects: the repository also serves the earlier releases. Take this package from that one place, so
+that a package of the same name elsewhere is never picked up.
+
+**Python with uv**, in `pyproject.toml`. `explicit` means that only the packages named under `sources` come from there.
+The token goes in the environment as `UV_INDEX_SEAM_USERNAME=token` and `UV_INDEX_SEAM_PASSWORD`:
+
+```toml
+[[tool.uv.index]]
+name = "seam"
+url = "https://dl.cloudsmith.io/basic/zer07labs/internal/python/simple/"
+explicit = true
+
+[tool.uv.sources]
+seam-branchpoint = { index = "seam" }
+```
+
+**Python with pip** can't bind one package to one index. Use the Cloudsmith address as the only index
+(`--index-url`, never `--extra-index-url`); it passes the public dependencies through. The token goes in `~/.netrc`
+(`machine dl.cloudsmith.io login token password <token>`):
+
+```sh
+pip install --index-url https://dl.cloudsmith.io/basic/zer07labs/internal/python/simple/ seam-branchpoint==0.3.1
+```
+
+**npm**, in `.npmrc`. This line sends every `@zer07labs` package there, and nothing else:
+
+```
+@zer07labs:registry=https://npm.cloudsmith.io/zer07labs/internal/
+//npm.cloudsmith.io/zer07labs/internal/:_authToken=${SEAM_PACKAGES_TOKEN}
+```
 
 ## Document versions each SDK release reads
 
@@ -25,6 +66,7 @@ The OpenFeature providers ship as `seam_branchpoint.openfeature` and `@zer07labs
 | 0.1.0 (Python and TypeScript) | `v = 1` |
 | 0.1.1 (Python and TypeScript) | `v = 1` |
 | 0.3.0 (Python and TypeScript) | `v = 2` only (signed for one (tenant, env); `env` is a required client argument; `GET …/v2/branchpoint/sdk/document`). `v = 1` is retired and refused. Never assigns a lifecycle-owned entry (`assigner` `decision_api`, or the reserved `owner` member; spec §11.3). |
+| 0.3.1 (Python and TypeScript) | As 0.3.0. Bug fixes. |
 
 Every release's notes repeat its row.
 

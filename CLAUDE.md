@@ -21,11 +21,14 @@ node --test reference/ts/branchpoint_ref.test.ts
 (cd sdk/python && uv run --frozen --with openfeature-sdk==0.8.1 pytest -q tests/test_openfeature.py tests/test_otel.py)
 (cd sdk/ts && npm ci && npm run typecheck && npm run build && npm test)
 uv run --script tests/conformance/conformance.py
+uv run --script tests/compat/test_release.py    # dry run of release.yml against a stand-in; publishes nothing
 actionlint
 ```
 
+Releases go to Cloudsmith only (`release.yml`, dispatched from main), never to PyPI or npm; 0.3.0 was the last one there.
+
 Old-reader check (needs PyPI and npm, so not in the gate above; `release.yml` runs it after every publish):
-`uv run --script tests/compat/old_readers.py` (every published reader + HEAD refuse `decision_api`; IP §4.4, L1-D),
+`uv run --script tests/compat/old_readers.py` (every release up to 0.3.0 + HEAD refuse `decision_api`; `--cloudsmith DIR` adds the later ones; IP §4.4, L1-D),
 and `--self-test` (exit 0 only if every row fails). See `tests/compat/README.md`.
 
 Regenerate vectors (only for a deliberate contract change): `uv run --script reference/python/branchpoint_ref.py

@@ -101,8 +101,8 @@ and feeds each SDK's uploaded batches to the unchanged reference verifier (`refe
 
 The lifecycle exploration split (`assigner: decision_api`, spec §11) must never be assigned by an SDK, and the
 integration plan's L1-D barrier needs that to hold for the readers already in callers' processes, not only the tree.
-`tests/compat/old_readers.py` fetches every published version from PyPI and npm, verifies its registry digest, and
-runs the same case table (`tests/compat/cases.json`) through each one's shipped code: core evaluate, the receipt
+`tests/compat/old_readers.py` takes every published version from its one source (up to 0.3.0 PyPI and npm, later
+ones Cloudsmith), verifies its registry digest, and runs the same case table (`tests/compat/cases.json`) through each one's shipped code: core evaluate, the receipt
 gate, the client end to end, the OpenFeature provider, and the whole-document refusals. HEAD runs too, built as it
 ships. `--self-test` proves the probes can fail.
 

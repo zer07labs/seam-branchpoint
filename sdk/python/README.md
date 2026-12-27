@@ -12,7 +12,9 @@ optional extras; the core imports and runs without either.
 
 ## Install
 
-Requires Python 3.11 or newer. The only runtime dependency is `cryptography`.
+Requires Python 3.11 or newer. The only runtime dependency is `cryptography`. Releases after 0.3.0 are in Seam's
+private package repository, not on PyPI, so the lines below install 0.3.0 unless that index is set up. See
+[Where the packages are](../../README.md#where-the-packages-are).
 
 ```
 pip install seam-branchpoint
