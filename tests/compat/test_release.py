@@ -45,6 +45,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/release.yml"
 KEY = "test-" + secrets.token_hex(16)
 PY, TS = ("python", "seam-branchpoint"), ("npm", "@zer07labs/seam-branchpoint")
+PACKAGES = (PY, TS, ("python", "seam-sdk"), ("npm", "@zer07labs/seam-sdk"))
 REPO = "/zer07labs/internal/"
 HOSTS = {"api": "api.cloudsmith.io", "files": "dl.cloudsmith.io", "py": "python.cloudsmith.io", "npm": "npm.cloudsmith.io"}
 SECRET = re.compile(r"\bsecrets\b(?:\.\w+)?|github\.token")  # any use of the secrets context, also toJSON(secrets)
@@ -88,21 +89,21 @@ class Cloudsmith(BaseHTTPRequestHandler):
     def do_GET(self):
         s, url = self.server, urllib.parse.urlsplit(self.path)
         if url.path.startswith("/cdn/"):  # signed storage: a request that also carries a key is refused
-            return self.reply(400 if self.headers["X-Api-Key"] else 200, s.blobs[url.path.rpartition("/")[2]])
+            return self.reply(400 if self.headers["X-Api-Key"] else 200, list(s.blobs.values())[int(url.path.rpartition("/")[2])])
         key = self.headers["X-Api-Key"]
         if key != KEY:
             return self.reply(401 if key else 404)
         if url.path.startswith("/files/"):
-            return self.reply(302, Location=f"/cdn/{url.path.rpartition('/')[2]}")
+            return self.reply(302, Location=f"/cdn/{list(s.blobs).index(url.path.rpartition('/')[2])}")
         if url.path != "/api/v1/packages" + REPO:
             return self.reply(404)
         if s.mode == "error":
             return self.reply(503)
         q = urllib.parse.parse_qs(url.query)
-        m = re.fullmatch(r"name:\^(\S+)\$ AND format:(\w+)", q["query"][0])
-        if not m:
+        asked = [p for p in PACKAGES if f"name:^{p[1]}$ AND format:{p[0]}" == q["query"][0]]
+        if not asked:
             return self.reply(400)
-        rows = [r for r in s.rows if (r["name"], r["format"]) == m.groups()]
+        rows = [r for r in s.rows if (r["format"], r["name"]) == asked[0]]
         size, page = int(q["page_size"][0]), int(q["page"][0])
         n = {"X_Pagination_Count": len(rows) + (s.mode == "short"), "X_Pagination_PageTotal": max(1, -(-len(rows) // size))}
         self.reply(200, json.dumps(rows[(page - 1) * size:page * size]).encode(), **({} if s.mode == "no count" else n))
