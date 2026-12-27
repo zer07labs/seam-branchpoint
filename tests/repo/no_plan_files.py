@@ -26,7 +26,10 @@ ALLOWED = ["README.md", "docs/design-notes.md", "docs/spec/branchpoint-v1.md", "
 
 
 def planning_files(root):
-    out = subprocess.run(["git", "-C", root, "ls-files", "-z"], check=True, capture_output=True).stdout.decode()
+    # The whole repo, also when started in a subfolder.
+    top = subprocess.run(["git", "-C", root, "rev-parse", "--show-toplevel"], check=True, capture_output=True,
+                         text=True).stdout.removesuffix("\n")
+    out = subprocess.run(["git", "-C", top, "ls-files", "-z"], check=True, capture_output=True).stdout.decode()
     files = [f for f in out.split("\0") if f]
     if not files:
         sys.exit("error: no tracked files found, so nothing was checked")
@@ -52,8 +55,8 @@ def self_test():
             o.write("x\n")
         git("add", "-f", "--", f)
 
-    def run():
-        return subprocess.run([sys.executable, os.path.abspath(__file__)], cwd=root, capture_output=True, text=True)
+    def run(folder=""):
+        return subprocess.run([sys.executable, os.path.abspath(__file__)], cwd=os.path.join(root, folder), capture_output=True, text=True)
 
     failed = []
     with tempfile.TemporaryDirectory() as root:
@@ -65,9 +68,10 @@ def self_test():
             failed.append(f"ordinary files refused: {r.stdout}{r.stderr}")
         for f in REFUSED:
             add(f)
-            r = run()
-            if r.returncode != 1 or f"::error::{f}:" not in r.stdout:
-                failed.append(f"not refused: {f} (exit {r.returncode}) {r.stderr}")
+            for folder in ("", "docs"):
+                r = run(folder)
+                if r.returncode != 1 or f"::error::{f}:" not in r.stdout:
+                    failed.append(f"not refused from /{folder}: {f} (exit {r.returncode}) {r.stderr}")
             git("rm", "-q", "-f", "--", f)
     print(*failed or [f"self-test: {len(REFUSED)} planning files refused, {len(ALLOWED)} ordinary files accepted"], sep="\n")
     return 1 if failed else 0

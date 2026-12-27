@@ -99,8 +99,8 @@ JSON forms.
 | `version` | none (CP counter per (tenant, env)) | strictly increasing per (tenant, env); the SDK's rollback guard (R8.7) |
 | `issued_at_ms`, `expires_at_ms` | none | CP wall clock; bounds replay of an old document (R8.9, R8.12) |
 | `experiments[]` | `ExperimentDef` | enum strings as in the golden layouts; `salt_hex` is `salt` in hex; `arms[].bundle` is `VariantBundle` (`content_digest`, `payload` as an object, the proto's `Struct`) |
-| envelope `kid` | none | RFC 7638 key_id of the CP document key (the `issuer_kid` form, Q9) |
-| sha256(`doc_bytes`) | `Receipt.config_digest` | Q4; the value every receipt from this document carries |
+| envelope `kid` | none | RFC 7638 key_id of the CP document key (the `issuer_kid` form) |
+| sha256(`doc_bytes`) | `Receipt.config_digest` | the value every receipt from this document carries |
 
 **Flows note.** A flow id (`flow_ref`) never enters a receipt, the document signing input, a certificate or any
 HMAC input (`unit_tag`, bucket). The env is signed because it scopes which document a client may trust; the flow is
