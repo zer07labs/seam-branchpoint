@@ -32,7 +32,7 @@ enum State {
   STATE_PAUSED = 2;
 }
 
-// Who assigns units for an experiment (attested-sdk.md: exactly one assigner, fixed at Draft).
+// Who assigns units for an experiment (exactly one assigner, fixed at Draft).
 enum Assigner {
   ASSIGNER_UNSPECIFIED = 0;
   // Assigned inside the runtime (sealed grade). The SDK never assigns it: default, ASSIGNED_BY_RUNTIME.
@@ -68,7 +68,7 @@ enum LifecycleExplorationState {
   LIFECYCLE_EXPLORATION_STATE_CONCLUDED = 3;
 }
 
-// What a variant's payload configures (attested-sdk.md, "variant_kind").
+// What a variant's payload configures.
 enum VariantKind {
   VARIANT_KIND_UNSPECIFIED = 0;
   VARIANT_KIND_POLICY = 1;

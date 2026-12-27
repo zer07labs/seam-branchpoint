@@ -77,6 +77,10 @@ jobs:
           node-version: "22.18"
           cache: npm
           cache-dependency-path: sdk/ts/package-lock.json
+      - name: no planning files (plans, decision and progress logs)
+        run: |
+          python3 tests/repo/no_plan_files.py --self-test
+          python3 tests/repo/no_plan_files.py
       - name: buf lint + format
         run: |
           buf lint

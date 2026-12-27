@@ -2,11 +2,12 @@
 
 Neutral `branchpoint.v1` contract and the attested-grade SDK cores + OpenFeature providers (`sdk/python`, `sdk/ts`;
 architecture in `docs/sdk/overview.md`).
-Design history (former `seam-experiments`, byte-identical @58e01eb; cite it, never edit it): `docs/history/seam-experiments/`.
+No planning files here (plans, decision and progress logs): CI refuses them (`tests/repo/no_plan_files.py`). What a user needs goes in `docs/`.
 
 ## Commands (the full local gate — run before pushing)
 
 ```
+python3 tests/repo/no_plan_files.py --self-test && python3 tests/repo/no_plan_files.py
 buf lint && buf format --diff --exit-code
 uv run --script tests/contract/test_proto_shape.py --self-test   # projection shape + salt nondisclosure (spec §11)
 (cd contract/golden/branchpoint && shasum -a 256 -c SHA256SUMS) && (cd contract/golden/branchpoint-sdk && shasum -a 256 -c SHA256SUMS)

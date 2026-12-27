@@ -102,8 +102,8 @@ first that matches names the reason:
 | 9 | `empty_unit` | the unit is the empty string |
 
 The kill switch (4) wins over every check after it (only the assigner check, row 3, precedes it), and the grammar
-check (7) runs before any bucket is computed, so the HMAC input is always parseable. `ASSIGNED_BY_RUNTIME` keeps the upper-case form the source names
-(`attested-sdk.md`); every other reason is snake_case.
+check (7) runs before any bucket is computed, so the HMAC input is always parseable. `ASSIGNED_BY_RUNTIME` keeps its upper-case
+form; every other reason is snake_case.
 
 After an assignment, the SDK writes a receipt only under a valid workload certificate. Without one it still
 serves the assignment but writes no receipt and consumes no `seq` (`no_certificate`): the assignment is honestly
@@ -111,8 +111,7 @@ unattested, never attested under a missing key.
 
 ### runtime-assigned
 An experiment has exactly one assigner, fixed at Draft (`ExperimentDef.assigner`). The SDK never assigns an
-`ASSIGNER_RUNTIME` experiment: default, reason `ASSIGNED_BY_RUNTIME`, no receipt (`attested-sdk.md`, one assigner
-per experiment).
+`ASSIGNER_RUNTIME` experiment: default, reason `ASSIGNED_BY_RUNTIME`, no receipt.
 
 `ASSIGNER_DECISION_API` (§11) is never valid in an SDK document. It has no SDK form: a reader reads it, like any
 assigner it does not know, as `unspecified`, so the rows above apply in order and it is never assigned.
@@ -355,7 +354,7 @@ order**; the first failure refuses the document with the named reason:
 - **R8.11** (cache) Only `accepted` or `unchanged` replaces the cache. A refusal leaves the cached document, version and
   digest untouched, and the SDK never caches a document that failed verification. So with no usable verified document
   the SDK reports fail-soft row 1 `config_unavailable` whatever the fetch failure was (the failure kind is a `stats()`
-  field); row 2 `config_unverified` is reserved and this SDK never reports it (DECISIONS.md, _SDK wires_).
+  field); row 2 `config_unverified` is reserved and this SDK never reports it.
 - **R8.12** (freshness) The cached document is stale — row 1 `config_unavailable` — when `mono_now −
   last_successful_refresh > max_staleness_ms` (default 600 000 ms, ten 60 s polls) or when `now_wall > expires_at_ms +
   300 000`. `last_successful_refresh` is the local monotonic time of the last fetch that returned an `accepted` or
@@ -659,7 +658,7 @@ draw, the precedence, the input rules and what is sealed. It does not assign, st
 For the decision lifecycle the actuator is **decision-api**. At decide time it serves champion, challenger slice,
 holdout or thinning from the parameters of `decision-api-config.v3` (seam-control-plane
 `docs/specs/decision-api-config.v3.md` § Serving, integration plan r10.1 §6.1 Certified row). This primitive does not
-depend on Changeset (owner, 2026-12-04; `DECISIONS.md` L5-holdout). decision-api must be implementable from this
+depend on Changeset. decision-api must be implementable from this
 section and `contract/golden/branchpoint/standing_allocation_golden.json` alone, so nothing here needs a Branchpoint
 library.
 

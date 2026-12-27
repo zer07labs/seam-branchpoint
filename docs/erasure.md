@@ -7,16 +7,15 @@ and the one alignment the deletion contract asks of it (§9, *seam-branchpoint a
 ## The rule
 
 **A subject erasure is never deferred by the experiment-evidence wait.** The wait that keeps an experiment's rows
-until its evidence hold releases (plan 49 OD-10), and the downstream `unit_tag` purge that waits for an experiment's
-final evidence (BP-17, `docs/history/seam-experiments/plans/branchpoint.md:1152-1156`; seam-runtime
-`docs/runbooks/gdpr-erasure.md`, Step 5), is a **retention rule for experiment evidence, not a legal ground**. Under the
-deletion contract it never holds a subject's data beyond the response window (subject-erasure.md §7, *Experiment
+until its evidence hold releases, and the downstream `unit_tag` purge that waits for an experiment's final evidence
+(seam-runtime `docs/runbooks/gdpr-erasure.md`, Step 5), is a **retention rule for experiment evidence, not a legal
+ground**. Under the deletion contract it never holds a subject's data beyond the response window (subject-erasure.md §7, *Experiment
 evidence holds*). Only a legal hold defers an erasure, and only a recorded, legally justified exception narrows it
 (§7 table). Certification convenience is never an exception (§7).
 
-What changes from BP-17's text (which is about the runtime's sealed rows and their Iceberg copies): "for a Live experiment, the purge waits for its final evidence" no longer holds past
-the response window. If an experiment's final evidence is not out in time, the purge runs anyway; the experiment's
-evidence stays reproducible from the counts recorded on its evidence document (BP-17 *Approach*), and an analysis that
+For the runtime's sealed rows and their Iceberg copies, the purge of a Live experiment may wait for its final evidence
+only inside the response window. If an experiment's final evidence is not out in time, the purge runs anyway; the experiment's
+evidence stays reproducible from the counts recorded on its evidence document, and an analysis that
 meets a purged tag on an allocated row refuses `unit_tag_purged` rather than degrading. An erasure inside an attempt's
 window is counted, never refused (subject-erasure.md §7, §9 decision-cert).
 
@@ -26,7 +25,7 @@ window is counted, never refused (subject-erasure.md §7, §9 decision-cert).
 |---|---|---|---|
 | SDK `evaluate()` (both ports) | the raw unit string | the call only: hashed into the bucket and `unit_tag`, never stored | nothing to erase |
 | SDK upload buffer | signed receipts carrying `unit_tag` (an HMAC of the unit, spec §3), never the unit | until the next accepted upload, bounded (10 000: `receipt_buffer` in Python, `maxReceipts` in TS) | nothing durable; a process restart drops it |
-| Collector → `bp_*` tables | attested receipts and outcomes (`unit_tag`, `receipt_id`) | seam-connectors' own retention (history `plans/attested-sdk.md:255`, D-109) | not this repo's leg. BP-17's purge recomputes the runtime's **bp2** tags; attested `bpa1` tags are keyed by the tenant-held `salt_e` and are not covered by that recompute. Whatever leg erases them follows the rule above |
+| Collector → `bp_*` tables | attested receipts and outcomes (`unit_tag`, `receipt_id`) | seam-connectors' own retention | not this repo's leg. The downstream `unit_tag` purge recomputes the runtime's **bp2** tags; attested `bpa1` tags are keyed by the tenant-held `salt_e` and are not covered by that recompute. Whatever leg erases them follows the rule above |
 | Lifecycle projection (spec §11.1) | experiment, attempt and point ids, rate, state, revision | the CP's record | no subject data: nothing to erase |
 | Golden vectors, references | synthetic units only | permanent | not personal data |
 

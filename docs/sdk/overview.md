@@ -61,6 +61,23 @@ A receipt is never silently lost: it is uploaded, rejected by the collector, or 
 collector's verifier sees as the matching gap. `close()` flushes within a deadline and counts what is still buffered as dropped (a send already in flight at the
 deadline settles on its own and is not counted twice).
 
+## When attested evidence counts
+
+An SDK assignment is evidence only if its receipts arrive and verify. What that means for a caller:
+
+- **Results of an SDK experiment never promote a variant by themselves.** Only sealed evidence, from decisions the
+  runtime made, can do that. A person decides on an attested result.
+- **Missing receipts can refuse a whole experiment.** At least 99.5 % of the receipts its chains expect must be there,
+  and a chain that forks refuses it too. So call `close()` before a process exits, and watch the dropped counters in
+  `stats()`.
+- **Revoking an SDK key refuses the evidence of every experiment it reported for,** receipts from before the
+  revocation and from the keys it was rotated from or to included. Going on takes a new experiment and a new key.
+- **One live or paused SDK experiment per decision point.** A second one is refused until the first is concluded or closed.
+- **Name metrics `[a-z][a-z0-9_]{0,62}`.** The upload accepts more (spec R9.4), but an experiment can only declare
+  names of this form, so any other metric is stored and never analysed.
+- **An experiment whose declared reward source is a judge model** (`judge:…`) is accepted only on a decision point of the
+  low risk tier. Do not report a judge's score as an ordinary reward: nothing can tell them apart afterwards.
+
 ## Privacy
 
 The unit id never leaves the process. Receipts carry `unit_tag` (HMAC under the experiment salt), and outcomes refer to
