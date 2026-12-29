@@ -25,8 +25,7 @@ GOLDEN = bp.GOLDEN_DIR
 # gate_point_golden.json: hub-pinned as branchpoint_gate_point (seam#320).
 # standing_allocation_golden.json (spec §12, L5-holdout): rides the L5 hub train.
 # The three files of spec §13 wait for their pin in the hub.
-PENDING_HUB_PIN: set[str] = {f"contract/golden/branchpoint/{n}_golden.json"
-                             for n in ("allocation_unit", "metric_definition", "widening_steps")}
+PENDING_HUB_PIN: set[str] = set()
 
 
 def load(name: str) -> dict:

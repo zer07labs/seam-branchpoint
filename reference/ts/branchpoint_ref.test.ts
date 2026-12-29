@@ -16,7 +16,7 @@ const GOLDEN = bp.GOLDEN_DIR;
 // gate_point_golden.json: hub-pinned as branchpoint_gate_point (seam#320).
 // standing_allocation_golden.json (spec §12, L5-holdout) is pinned by hub-train-L5 (seam#350).
 // The three files of spec §13 wait for their pin in the hub.
-const PENDING_HUB_PIN = new Set(["allocation_unit", "metric_definition", "widening_steps"].map((n) => `contract/golden/branchpoint/${n}_golden.json`));
+const PENDING_HUB_PIN = new Set<string>();
 const load = (name: string): any => JSON.parse(readFileSync(join(GOLDEN, name), "utf8"));
 const goldenNames = (): string[] => readdirSync(GOLDEN).sort();
 
