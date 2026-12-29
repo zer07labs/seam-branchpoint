@@ -437,7 +437,7 @@ export function unitOfCall(name: string, value: unknown, decisionId: string): st
   unitCheck(name);
   if (name === "no_unit") return null;
   if (name === "decision") return decisionId;
-  if (value === null) return null;
+  if (value === null || value === undefined) return null;
   need(isText(value), "unit_value");
   return value;
 }

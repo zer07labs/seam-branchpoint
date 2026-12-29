@@ -899,8 +899,14 @@ A test compares options at one decision point. Three things must be said before 
 measured (§13.1), what the test divides by (§13.2), and how the shares grow (§13.3). They are JSON objects inside the control plane's signed
 documents; that signature covers them, so they carry none of their own.
 
-**For all three:** every member stands there, an unknown member is refused, and a wrong object is refused as a whole with `format_invalid` and
-the name of the first wrong field, in the order of the text. A reader never repairs one and never fills in a default. Whole numbers only, at most 2^53 − 1.
+**For all three:** a wrong object is refused as a whole, with `format_invalid` and the name of the first wrong field. A reader never repairs one and never
+fills in a default. Whole numbers only, at most 2^53 − 1. The checks run in this order:
+
+1. The members: all of them stand there and no others. A missing or an unknown one names the object that it belongs to: `metric`, `document`, or `steps.<n>` for step `n`, counted from 1.
+2. The values, in the order of the tables. A wrong value names its member, such as `wait_ms`; inside a step it is `steps.<n>.shares` or `steps.<n>.by_kind`.
+3. The rules between steps (§13.3), step by step: `steps.<n>.smaller`.
+
+A wrong unit name is `allocation_unit`, and a wrong value of a unit `unit_value`.
 
 ### 13.1 Metric
 
@@ -930,7 +936,8 @@ beforehand: `right` or `wrong` for a result, `zero` for an amount.
 
 ### 13.2 Unit
 
-`allocation_unit` of a decision point names what a test divides by. Everything with the same unit gets the same option.
+`allocation_unit` of a decision point names what a test divides by. In one step, all decisions with the same unit and the same kind of case get the same option.
+With shares of their own (`by_kind`, §13.3), two kinds of case can give one unit two options.
 
 | Value | Meaning |
 |---|---|
@@ -961,17 +968,20 @@ beforehand: `right` or `wrong` for a result, `zero` for an amount.
 | `steps` | 1 to 32 steps in their order. `shares` has one share for each option, in the order of `options`, in 1/10000; together exactly 10000 |
 | `step` | the step in force, counted from 1 |
 
-A step may also have `by_kind`: for a kind of case (1 to 256 bytes of UTF-8) a list of shares of its own. A kind without one goes by `shares`. So one
-document can give each kind of case its own speed. A plain split is a document with one step.
+A step may also have `by_kind`, the one member that may be left out: an object with at least one member, from the kind of case (1 to 256 bytes of UTF-8) to a list
+of shares under the same rules as `shares`. An empty object is refused. A kind that is not in it goes by `shares` of that step. So one document can give each kind of case its own speed. A plain split is a document with one step.
 
 - **From one step to the next no new option gets smaller**, also not for a kind of case (`steps.<n>.smaller`, `n` being the later step). A change that needs this is a new test.
 - Moving on is a newly signed document with a higher `step`; going back is one with a lower `step`. Going on again gives everybody the same option as before.
 - A step that was in force is not changed any more, and `main` and `options` are not either. New steps may be added at the end.
 - `choice` `case` needs a unit other than `decision`. The unit then has to be known when the case starts.
 
-**The draw.** The bucket is the `bp2` bucket of §12.4 over the test's id, its salt and the unit. The ranges that belong to the options are built step by step, up to the step in force:
+**The draw.** The bucket is the `bp2` bucket of §12.4, over the 32 bytes of the test's salt, the test's id and the unit, both as their UTF-8 bytes (§1).
+The ranges that belong to the options are built step by step, up to the step in force, from the shares that hold for the kind of the case:
 
 ```
+bucket = u64be(HMAC-SHA256(salt, "bp2\n" ‖ experiment_id ‖ "\n" ‖ unit)[0..8]) mod 10000
+
 end = 0; every new option has 0
 for each step 1 .. step:
     for each new option, in the order of `options`:
@@ -980,7 +990,7 @@ for each step 1 .. step:
 a bucket in no range belongs to main
 ```
 
-A range once given never moves, so **growing a share moves nobody out of a new option**: people only move from main to a new option. The share is exact in every step.
+A range once given never moves, so within one kind of case **growing a share moves nobody out of a new option**: units only move from main to a new option. The share is exact in every step.
 The ranges of §3, one after the other by share, do not do this with three options. From 8000, 1000, 1000 to 5000, 2500, 2500 they
 move everybody who had the first new option to another one. With two options both rules keep everybody.
 
