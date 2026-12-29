@@ -108,6 +108,36 @@
         ]
       },
       "source": "seam-branchpoint"
+    },
+    {
+      "name": "branchpoint_allocation_unit",
+      "sha256": "b0d5e6c35d4d949d8d3d8c69f2734b8fb3359489d0df733a8be6b444246e0e0a",
+      "copies": {
+        "seam-branchpoint": [
+          "contract/golden/branchpoint/allocation_unit_golden.json"
+        ]
+      },
+      "source": "seam-branchpoint"
+    },
+    {
+      "name": "branchpoint_metric_definition",
+      "sha256": "a13adbaf4a698ba347d772d5db40ea92fd285efe4e42657d6d8b8084322646d1",
+      "copies": {
+        "seam-branchpoint": [
+          "contract/golden/branchpoint/metric_definition_golden.json"
+        ]
+      },
+      "source": "seam-branchpoint"
+    },
+    {
+      "name": "branchpoint_widening_steps",
+      "sha256": "e2d0cce476a392728b1022c08139b58943bbd95412e36ed45e79645ee44d3cb7",
+      "copies": {
+        "seam-branchpoint": [
+          "contract/golden/branchpoint/widening_steps_golden.json"
+        ]
+      },
+      "source": "seam-branchpoint"
     }
   ]
 }
