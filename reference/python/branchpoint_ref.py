@@ -390,6 +390,142 @@ def evaluate(d: ExperimentDef, unit: str) -> Evaluation:
     raise AssertionError("unreachable: live split weights sum to 10000")
 
 
+# --- tests: metric, unit, widening steps (spec §13) ----------------------------------------------------------------
+METRIC_KEYS = ("key", "type", "unit", "direction", "wait_ms", "missing")
+NAME_RE = re.compile(r"[a-z][a-z0-9_]{0,62}")
+MONEY_RE = re.compile(r"[A-Z]{3}")
+AMOUNT_UNIT_RE = re.compile(r"[a-z][a-z0-9_]{0,31}")
+METRIC_MISSING = {"result": ("not_given", "right", "wrong"), "amount": ("not_given", "zero")}
+METRIC_DIRECTIONS = {"result": ("higher",), "amount": ("higher", "lower")}
+NO_UNIT = "no_unit"
+DECISION_UNIT = "decision"
+UNIT_NAMES_REFUSED = ("caller", "required", "subject")
+MAX_VALUE_BYTES = 256
+STEPS_KEYS = ("main", "options", "choice", "step", "steps")
+OPTION_RE = re.compile(r"[a-z][a-z0-9-]{0,31}")
+MAX_OPTIONS = 16
+MAX_STEPS = 32
+
+
+class FormatInvalid(ValueError):
+    """`format_invalid`: a §13 object or value outside its rule. The whole object is refused, never repaired."""
+
+    def __init__(self, field_name: str):
+        super().__init__(f"format_invalid: {field_name}")
+        self.field = field_name
+
+
+def _need(ok: bool, field_name: str) -> None:
+    if not ok:
+        raise FormatInvalid(field_name)
+
+
+def _text(v: object) -> bool:
+    return isinstance(v, str) and _utf8_encodable(v) and 1 <= len(v.encode("utf-8")) <= MAX_VALUE_BYTES
+
+
+def metric_check(m: object) -> None:
+    _need(isinstance(m, dict) and set(m) == set(METRIC_KEYS), "metric")
+    _need(_full(NAME_RE, m["key"]), "key")
+    _need(m["type"] in ("result", "amount"), "type")
+    if m["type"] == "result":
+        _need(m["unit"] is None, "unit")
+    else:
+        _need(_full(MONEY_RE, m["unit"]) or _full(AMOUNT_UNIT_RE, m["unit"]), "unit")
+    _need(m["direction"] in METRIC_DIRECTIONS[m["type"]], "direction")
+    _need(_is_int(m["wait_ms"]) and 1 <= m["wait_ms"] <= MAX_SAFE, "wait_ms")
+    _need(m["missing"] in METRIC_MISSING[m["type"]], "missing")
+
+
+def nothing_heard(m: dict, decided_at_ms: int, now_ms: int) -> str:
+    """What "nothing was heard" means at `now_ms`. The last millisecond of the wait still counts as waiting."""
+    metric_check(m)
+    return "waiting" if now_ms <= decided_at_ms + m["wait_ms"] else m["missing"]
+
+
+def unit_check(name: object) -> None:
+    _need(_full(NAME_RE, name) and name not in UNIT_NAMES_REFUSED, "allocation_unit")
+
+
+def unit_of_call(name: str, value: object, decision_id: str) -> str | None:
+    """The unit that a call is divided by; None is "no unit" (the main option, in no comparison)."""
+    unit_check(name)
+    if name == NO_UNIT:
+        return None
+    if name == DECISION_UNIT:
+        return decision_id
+    if value is None:
+        return None
+    _need(_text(value), "unit_value")
+    return value
+
+
+def _shares_ok(v: object, n: int) -> bool:
+    return isinstance(v, list) and len(v) == n and all(_is_int(x) and 0 <= x <= 10000 for x in v) and sum(v) == 10000
+
+
+def step_shares(d: dict, step: int, kind: str | None) -> list[int]:
+    """The shares of 1-based `step` for a kind of case: its own list, else the step's general one."""
+    s = d["steps"][step - 1]
+    return s.get("by_kind", {}).get(kind, s["shares"])
+
+
+def steps_check(d: object, unit_name: str) -> None:
+    _need(isinstance(d, dict) and set(d) == set(STEPS_KEYS), "document")
+    opts = d["options"]
+    _need(isinstance(opts, list) and 2 <= len(opts) <= MAX_OPTIONS and all(_full(OPTION_RE, o) for o in opts)
+          and len(set(opts)) == len(opts), "options")
+    _need(isinstance(d["main"], str) and d["main"] in opts, "main")
+    _need(d["choice"] in ("decision", "case") and not (d["choice"] == "case" and unit_name == DECISION_UNIT), "choice")
+    _need(isinstance(d["steps"], list) and 1 <= len(d["steps"]) <= MAX_STEPS, "steps")
+    kinds: set[str] = set()
+    for i, s in enumerate(d["steps"], 1):
+        _need(isinstance(s, dict) and set(s) in ({"shares"}, {"shares", "by_kind"}), f"steps.{i}")
+        _need(_shares_ok(s["shares"], len(opts)), f"steps.{i}.shares")
+        if "by_kind" in s:
+            _need(isinstance(s["by_kind"], dict) and len(s["by_kind"]) > 0, f"steps.{i}.by_kind")
+            for k in sorted(s["by_kind"]):
+                _need(_text(k) and _shares_ok(s["by_kind"][k], len(opts)), f"steps.{i}.by_kind")
+                kinds.add(k)
+    _need(_is_int(d["step"]) and 1 <= d["step"] <= len(d["steps"]), "step")
+    main = opts.index(d["main"])
+    for i in range(2, len(d["steps"]) + 1):
+        for k in (None, *sorted(kinds)):
+            was, now = step_shares(d, i - 1, k), step_shares(d, i, k)
+            _need(all(b >= a for j, (a, b) in enumerate(zip(was, now)) if j != main), f"steps.{i}.smaller")
+
+
+def step_ranges(d: dict, step: int, kind: str | None) -> list[list[object]]:
+    """`[from, to, option]`, half-open. What a new option gains in a step is cut from main's part, behind every range
+    given before, so a range once given never moves. Every bucket in no range is main's."""
+    out: list[list[object]] = []
+    end = 0
+    was = [0] * len(d["options"])
+    for i in range(1, step + 1):
+        now = step_shares(d, i, kind)
+        for j, o in enumerate(d["options"]):
+            if o != d["main"] and now[j] > was[j]:
+                out.append([end, end + now[j] - was[j], o])
+                end += now[j] - was[j]
+        was = now
+    return out
+
+
+def option_at(d: dict, step: int, kind: str | None, bucket_: int) -> str:
+    return next((str(o) for lo, hi, o in step_ranges(d, step, kind) if lo <= bucket_ < hi), d["main"])
+
+
+def choose(d: dict, experiment_id: str, salt: bytes, unit: str | None, kind: str | None = None,
+           kept: dict | None = None) -> dict[str, object]:
+    """The option of one decision and the exact share it had. `kept` is the choice made at the start of the same case."""
+    if d["choice"] == "case" and kept is not None:
+        return kept
+    if unit is None:
+        return {"option": d["main"], "share_bp": 10000}
+    o = option_at(d, d["step"], kind, bp2_bucket(salt, experiment_id, unit))
+    return {"option": o, "share_bp": step_shares(d, d["step"], kind)[d["options"].index(o)]}
+
+
 # --- JCS (spec §5 JCS) -------------------------------------------------------------------------------------------
 class JcsError(ValueError):
     pass
@@ -1224,14 +1360,179 @@ def build_standing_allocation() -> dict[str, object]:
     }
 
 
+# --- §13 vectors -------------------------------------------------------------------------------------------------
+DAY_MS = 86_400_000
+
+
+def _metric(key: str, type_: str, unit: str | None, direction: str, days: int, missing: str) -> dict[str, object]:
+    return {"direction": direction, "key": key, "missing": missing, "type": type_, "unit": unit, "wait_ms": days * DAY_MS}
+
+
+METRICS_OK = [
+    ("result_not_given", "right or wrong; when nothing is heard, nothing is known", _metric("approved_well", "result", None, "higher", 30, "not_given")),
+    ("result_silence_is_right", "no complaint within 90 days means that the decision was right", _metric("no_complaint", "result", None, "higher", 90, "right")),
+    ("result_silence_is_wrong", "an order that is not confirmed within a day was wrong", _metric("confirmed", "result", None, "higher", 1, "wrong")),
+    ("money_lower_silence_is_zero", "no refund within 30 days means that it cost nothing", _metric("refund_cost", "amount", "EUR", "lower", 30, "zero")),
+    ("money_not_given", "a missing amount is not 0 unless the metric says so", _metric("basket_value", "amount", "USD", "higher", 7, "not_given")),
+    ("other_unit", "an amount that is not money", _metric("handling_time", "amount", "minutes", "lower", 2, "not_given")),
+]
+
+
+def _metrics_bad() -> list[tuple[str, object, str]]:
+    good = METRICS_OK[3][2]
+    result = METRICS_OK[0][2]
+    return [
+        ("name_only", "refund_cost", "metric"),
+        ("missing_left_out", {k: v for k, v in good.items() if k != "missing"}, "metric"),
+        ("unknown_key", {**good, "weight": 1}, "metric"),
+        ("key_capital", {**good, "key": "Refund"}, "key"),
+        ("type_unknown", {**good, "type": "label"}, "type"),
+        ("result_with_unit", {**result, "unit": "EUR"}, "unit"),
+        ("amount_without_unit", {**good, "unit": None}, "unit"),
+        ("unit_mixed_case", {**good, "unit": "Eur"}, "unit"),
+        ("direction_max", {**good, "direction": "max"}, "direction"),
+        ("result_lower", {**result, "direction": "lower"}, "direction"),
+        ("wait_0", {**good, "wait_ms": 0}, "wait_ms"),
+        ("wait_text", {**good, "wait_ms": "30d"}, "wait_ms"),
+        ("missing_null", {**good, "missing": None}, "missing"),
+        ("amount_missing_wrong", {**good, "missing": "wrong"}, "missing"),
+        ("result_missing_zero", {**result, "missing": "zero"}, "missing"),
+    ]
+
+
+def build_metric_definition() -> dict[str, object]:
+    by = {n: m for n, _, m in METRICS_OK}
+    at = 1_800_000_000_000
+    silence = []
+    for n in ("result_not_given", "result_silence_is_right", "money_lower_silence_is_zero"):
+        end = at + int(by[n]["wait_ms"])
+        for now in (end, end + 1):
+            silence.append({"decided_at_ms": at, "metric": n, "now_ms": now, "means": nothing_heard(by[n], at, now)})
+    return {
+        "accepted": [{"metric": m, "name": n, "why": w} for n, w, m in METRICS_OK],
+        "nothing_heard": silence,
+        "refused": [{"error": "format_invalid", "field": f, "metric": m, "name": n} for n, m, f in _metrics_bad()],
+    }
+
+
+UNIT_NAMES_OK = [
+    ("customer", "a named thing: everything of one customer gets one option"),
+    ("order_line", "another named thing"),
+    ("decision", "the decision itself: every decision is drawn anew"),
+    ("no_unit", "said openly: nothing is divided here"),
+]
+UNIT_NAMES_BAD = [("subject", "subject"), ("caller", "caller"), ("required", "required"), ("empty", ""),
+                  ("null", None), ("capital", "Customer"), ("list", ["customer"])]
+
+
+def build_allocation_unit() -> dict[str, object]:
+    calls = []
+    for n, name, value in [("named", "customer", "c-1001"), ("named_not_ascii", "customer", "Zoë 7"),
+                           ("named_without_value", "customer", None), ("decision", "decision", None),
+                           ("no_unit", "no_unit", None), ("no_unit_with_value", "no_unit", "c-1001"),
+                           ("longest_value", "customer", "x" * MAX_VALUE_BYTES)]:
+        u = unit_of_call(name, value, "dec-1")
+        calls.append({"allocation_unit": name, "decision_id": "dec-1", "name": n, "no_unit": u is None, "unit": u, "value": value})
+    return {
+        "accepted": [{"allocation_unit": n, "why": w} for n, w in UNIT_NAMES_OK],
+        "calls": calls,
+        "refused": [{"allocation_unit": v, "error": "format_invalid", "field": "allocation_unit", "name": n} for n, v in UNIT_NAMES_BAD],
+        "refused_calls": [{"allocation_unit": "customer", "decision_id": "dec-1", "error": "format_invalid", "field": "unit_value",
+                           "name": n, "value": v}
+                          for n, v in [("empty_value", ""), ("number", 1001), ("too_long", "x" * (MAX_VALUE_BYTES + 1))]],
+    }
+
+
+STEPS_SALT = bytes(range(32, 64))  # a TEST salt
+STEPS_EXPERIMENT_ID = "01J00000000000000000000013"
+STEPS_UNITS = [f"c-{i}" for i in range(1, 13)]
+
+
+def _steps(main: str, options: list[str], choice: str, step: int, *steps: dict[str, object]) -> dict[str, object]:
+    return {"choice": choice, "main": main, "options": options, "step": step, "steps": list(steps)}
+
+
+STEPS_OK = [
+    ("one_step", "a plain split is one step", _steps("now", ["now", "new"], "decision", 1, {"shares": [5000, 5000]})),
+    ("two_options", "10, 50, then 100 percent", _steps("now", ["now", "new"], "case", 2,
+        {"shares": [9000, 1000]}, {"shares": [5000, 5000]}, {"shares": [0, 10000]})),
+    ("three_options", "two new options grow together; each keeps everybody", _steps("now", ["now", "a", "b"], "case", 2,
+        {"shares": [8000, 1000, 1000]}, {"shares": [5000, 2500, 2500]}, {"shares": [1000, 2500, 6500]})),
+    ("main_in_the_middle", "the order of the options changes no rule; b starts later", _steps("now", ["a", "now", "b"], "decision", 3,
+        {"shares": [500, 9500, 0]}, {"shares": [500, 9000, 500]}, {"shares": [2000, 6000, 2000]})),
+    ("by_kind", "large orders grow more slowly, small ones go by the general shares", _steps("now", ["now", "a", "b"], "case", 2,
+        {"shares": [8000, 1000, 1000], "by_kind": {"large": [9800, 100, 100]}},
+        {"shares": [4000, 3000, 3000], "by_kind": {"large": [9000, 500, 500]}})),
+]
+
+
+def _steps_bad() -> list[tuple[str, str, object, str]]:
+    g = STEPS_OK[2][2]
+    s1, s2 = {"shares": [8000, 1000, 1000]}, {"shares": [5000, 2500, 2500]}
+    return [
+        ("option_gets_smaller", "customer", {**g, "steps": [s1, {"shares": [5000, 500, 4500]}]}, "steps.2.smaller"),
+        ("kind_gets_smaller", "customer", {**g, "steps": [s1, {**s2, "by_kind": {"large": [9500, 0, 500]}}]}, "steps.2.smaller"),
+        ("kind_dropped_gets_smaller", "customer",
+         {**g, "steps": [{**s1, "by_kind": {"large": [2000, 4000, 4000]}}, s2]}, "steps.2.smaller"),
+        ("sum_9999", "customer", {**g, "steps": [s1, {"shares": [4999, 2500, 2500]}]}, "steps.2.shares"),
+        ("option_left_out", "customer", {**g, "steps": [s1, {"shares": [7500, 2500]}]}, "steps.2.shares"),
+        ("share_negative", "customer", {**g, "steps": [s1, {"shares": [10100, -100, 0]}]}, "steps.2.shares"),
+        ("kinds_empty", "customer", {**g, "steps": [s1, {**s2, "by_kind": {}}]}, "steps.2.by_kind"),
+        ("step_unknown_key", "customer", {**g, "steps": [s1, {**s2, "from_ms": 1}]}, "steps.2"),
+        ("no_steps", "customer", {**g, "step": 1, "steps": []}, "steps"),
+        ("step_0", "customer", {**g, "step": 0}, "step"),
+        ("step_behind_the_last", "customer", {**g, "step": 4}, "step"),
+        ("main_unknown", "customer", {**g, "main": "old"}, "main"),
+        ("option_twice", "customer", {**g, "options": ["now", "a", "a"]}, "options"),
+        ("choice_left_out", "customer", {k: v for k, v in g.items() if k != "choice"}, "document"),
+        ("choice_unknown", "customer", {**g, "choice": "session"}, "choice"),
+        ("case_divided_by_decision", "decision", g, "choice"),
+    ]
+
+
+def build_widening_steps() -> dict[str, object]:
+    docs, choices = [], []
+    for n, why, d in STEPS_OK:
+        steps_check(d, "customer")
+        kinds = [None, *sorted({k for s in d["steps"] for k in s.get("by_kind", {})})]
+        docs.append({"document": d, "name": n, "why": why, "ranges": [
+            {"kind": k, "ranges": step_ranges(d, i, k), "step": i} for k in kinds for i in range(1, len(d["steps"]) + 1)]})
+        for k in kinds:
+            for u in [None, *STEPS_UNITS]:
+                options = [choose({**d, "step": i}, STEPS_EXPERIMENT_ID, STEPS_SALT, u, k) for i in range(1, len(d["steps"]) + 1)]
+                choices.append({"bucket": None if u is None else bp2_bucket(STEPS_SALT, STEPS_EXPERIMENT_ID, u),
+                                "by_step": options, "document": n, "kind": k, "unit": u})
+    by = {n: d for n, _, d in STEPS_OK}
+    d = by["three_options"]
+    mover = next(u for u in STEPS_UNITS if choose({**d, "step": 1}, STEPS_EXPERIMENT_ID, STEPS_SALT, u)["option"] == "now"
+                 and choose({**d, "step": 2}, STEPS_EXPERIMENT_ID, STEPS_SALT, u)["option"] != "now")
+    first = choose({**d, "step": 1}, STEPS_EXPERIMENT_ID, STEPS_SALT, mover)
+    cases = [{"choice": c, "document": "three_options", "first": first, "first_step": 1, "later_step": 2, "unit": mover,
+              "later": choose({**d, "choice": c, "step": 2}, STEPS_EXPERIMENT_ID, STEPS_SALT, mover, None, first)}
+             for c in ("case", "decision")]
+    return {
+        "accepted": docs,
+        "bucket_version": BP2_VERSION,
+        "cases": cases,
+        "choices": choices,
+        "experiment_id": STEPS_EXPERIMENT_ID,
+        "refused": [{"allocation_unit": u, "document": x, "error": "format_invalid", "field": f, "name": n}
+                    for n, u, x, f in _steps_bad()],
+        "salt_hex": STEPS_SALT.hex(),
+    }
+
+
 BUILDERS = {
     "bpa1_golden.json": build_bpa1,
+    "allocation_unit_golden.json": build_allocation_unit,
     "gate_point_golden.json": build_gate_point,
+    "metric_definition_golden.json": build_metric_definition,
     "standing_allocation_golden.json": build_standing_allocation,
     "unit_tag_golden.json": build_unit_tag,
     "workload_cert_golden.json": build_workload_cert,
     "receipt_chain_golden.json": build_receipt_chain,
     "receipt_negative_golden.json": build_negative,
+    "widening_steps_golden.json": build_widening_steps,
 }
 
 
@@ -1389,6 +1690,52 @@ def verify_committed(directory: Path = GOLDEN_DIR) -> list[str]:
             errors.append(f"standing attestation negative accepted: {n['name']}")
         except AllocationInvalid:
             pass
+    def refused(fn, field_name: str, what: str) -> None:
+        try:
+            fn()
+            errors.append(f"{what}: accepted")
+        except FormatInvalid as e:
+            expect(e.field == field_name, f"{what}: got {e.field}")
+
+    md = load("metric_definition_golden.json")
+    for a in md["accepted"]:
+        metric_check(a["metric"])
+    for n in md["nothing_heard"]:
+        m = next(a["metric"] for a in md["accepted"] if a["name"] == n["metric"])
+        expect(nothing_heard(m, n["decided_at_ms"], n["now_ms"]) == n["means"], f"metric silence {n['metric']}")
+    for r in md["refused"]:
+        refused(lambda: metric_check(r["metric"]), r["field"], f"metric {r['name']}")
+
+    au = load("allocation_unit_golden.json")
+    for a in au["accepted"]:
+        unit_check(a["allocation_unit"])
+    for c in au["calls"]:
+        u = unit_of_call(c["allocation_unit"], c["value"], c["decision_id"])
+        expect(u == c["unit"] and (u is None) == c["no_unit"], f"unit call {c['name']}")
+    for r in au["refused"]:
+        refused(lambda: unit_check(r["allocation_unit"]), r["field"], f"unit {r['name']}")
+    for r in au["refused_calls"]:
+        refused(lambda: unit_of_call(r["allocation_unit"], r["value"], r["decision_id"]), r["field"], f"unit call {r['name']}")
+
+    ws = load("widening_steps_golden.json")
+    ws_salt, ws_id = bytes.fromhex(ws["salt_hex"]), ws["experiment_id"]
+    docs = {a["name"]: a["document"] for a in ws["accepted"]}
+    for a in ws["accepted"]:
+        steps_check(a["document"], "customer")
+        for r in a["ranges"]:
+            expect(step_ranges(a["document"], r["step"], r["kind"]) == r["ranges"], f"steps ranges {a['name']}/{r['step']}")
+    for c in ws["choices"]:
+        got = [choose({**docs[c["document"]], "step": i}, ws_id, ws_salt, c["unit"], c["kind"])
+               for i in range(1, len(c["by_step"]) + 1)]
+        expect(got == c["by_step"], f"steps choice {c['document']}/{c['unit']}")
+        expect(c["unit"] is None or bp2_bucket(ws_salt, ws_id, c["unit"]) == c["bucket"], f"steps bucket {c['unit']}")
+    for c in ws["cases"]:
+        d = {**docs[c["document"]], "choice": c["choice"]}
+        first = choose({**d, "step": c["first_step"]}, ws_id, ws_salt, c["unit"])
+        later = choose({**d, "step": c["later_step"]}, ws_id, ws_salt, c["unit"], None, first)
+        expect(first == c["first"] and later == c["later"], f"steps case {c['choice']}")
+    for r in ws["refused"]:
+        refused(lambda: steps_check(r["document"], r["allocation_unit"]), r["field"], f"steps {r['name']}")
     return errors
 
 

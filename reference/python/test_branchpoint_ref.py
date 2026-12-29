@@ -24,7 +24,9 @@ GOLDEN = bp.GOLDEN_DIR
 # Produced here, not yet in the hub manifest (spec §11.2; the hub pins it, then a re-vendor removes it from this set).
 # gate_point_golden.json: hub-pinned as branchpoint_gate_point (seam#320).
 # standing_allocation_golden.json (spec §12, L5-holdout): rides the L5 hub train.
-PENDING_HUB_PIN: set[str] = set()
+# The three files of spec §13 wait for their pin in the hub.
+PENDING_HUB_PIN: set[str] = {f"contract/golden/branchpoint/{n}_golden.json"
+                             for n in ("allocation_unit", "metric_definition", "widening_steps")}
 
 
 def load(name: str) -> dict:
@@ -971,6 +973,40 @@ class StandingAllocation(unittest.TestCase):
             (d / "standing_allocation_golden.json").write_bytes(bp.dump(g))
             errs = bp.verify_committed(d)
             self.assertTrue(any("arm/draws" in e for e in errs), errs)
+
+
+class Tests13(unittest.TestCase):
+    """Spec §13. `verify` above recomputes every example; here is what the examples alone can't show."""
+
+    def setUp(self) -> None:
+        self.docs = {a["name"]: a["document"] for a in load("widening_steps_golden.json")["accepted"]}
+
+    def test_growing_moves_nobody_out_of_a_new_option_and_shares_are_exact(self) -> None:
+        for name, d in self.docs.items():
+            for kind in (None, "large"):
+                before = [d["main"]] * 10000
+                for step in range(1, len(d["steps"]) + 1):
+                    now = [bp.option_at(d, step, kind, b) for b in range(10000)]
+                    self.assertEqual([now.count(o) for o in d["options"]], bp.step_shares(d, step, kind), (name, step))
+                    moved = [b for b in range(10000) if before[b] not in (d["main"], now[b])]
+                    self.assertEqual(moved, [], (name, kind, step))
+                    before = now
+
+    def test_plain_cumulative_shares_would_move_people(self) -> None:
+        # Why §13 has a rule of its own: the ranges of §3 move the whole first new option of three.
+        arms = lambda shares, b: next(i for i in range(3) if b < sum(shares[: i + 1]))  # noqa: E731
+        one, two = (s["shares"] for s in self.docs["three_options"]["steps"][:2])
+        self.assertEqual(sum(arms(one, b) == 1 and arms(two, b) != 1 for b in range(10000)), 1000)
+
+    def test_verify_catches_a_wrong_option(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            for p in GOLDEN.iterdir():
+                shutil.copy(p, d / p.name)
+            g = load("widening_steps_golden.json")
+            g["choices"][1]["by_step"][0]["share_bp"] = 1
+            (d / "widening_steps_golden.json").write_bytes(bp.dump(g))
+            self.assertTrue(any("steps choice" in e for e in bp.verify_committed(d)))
 
 
 if __name__ == "__main__":

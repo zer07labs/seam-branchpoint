@@ -1,0 +1,150 @@
+{
+  "accepted": [
+    {
+      "allocation_unit": "customer",
+      "why": "a named thing: everything of one customer gets one option"
+    },
+    {
+      "allocation_unit": "order_line",
+      "why": "another named thing"
+    },
+    {
+      "allocation_unit": "decision",
+      "why": "the decision itself: every decision is drawn anew"
+    },
+    {
+      "allocation_unit": "no_unit",
+      "why": "said openly: nothing is divided here"
+    }
+  ],
+  "calls": [
+    {
+      "allocation_unit": "customer",
+      "decision_id": "dec-1",
+      "name": "named",
+      "no_unit": false,
+      "unit": "c-1001",
+      "value": "c-1001"
+    },
+    {
+      "allocation_unit": "customer",
+      "decision_id": "dec-1",
+      "name": "named_not_ascii",
+      "no_unit": false,
+      "unit": "Zoë 7",
+      "value": "Zoë 7"
+    },
+    {
+      "allocation_unit": "customer",
+      "decision_id": "dec-1",
+      "name": "named_without_value",
+      "no_unit": true,
+      "unit": null,
+      "value": null
+    },
+    {
+      "allocation_unit": "decision",
+      "decision_id": "dec-1",
+      "name": "decision",
+      "no_unit": false,
+      "unit": "dec-1",
+      "value": null
+    },
+    {
+      "allocation_unit": "no_unit",
+      "decision_id": "dec-1",
+      "name": "no_unit",
+      "no_unit": true,
+      "unit": null,
+      "value": null
+    },
+    {
+      "allocation_unit": "no_unit",
+      "decision_id": "dec-1",
+      "name": "no_unit_with_value",
+      "no_unit": true,
+      "unit": null,
+      "value": "c-1001"
+    },
+    {
+      "allocation_unit": "customer",
+      "decision_id": "dec-1",
+      "name": "longest_value",
+      "no_unit": false,
+      "unit": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+  ],
+  "refused": [
+    {
+      "allocation_unit": "subject",
+      "error": "format_invalid",
+      "field": "allocation_unit",
+      "name": "subject"
+    },
+    {
+      "allocation_unit": "caller",
+      "error": "format_invalid",
+      "field": "allocation_unit",
+      "name": "caller"
+    },
+    {
+      "allocation_unit": "required",
+      "error": "format_invalid",
+      "field": "allocation_unit",
+      "name": "required"
+    },
+    {
+      "allocation_unit": "",
+      "error": "format_invalid",
+      "field": "allocation_unit",
+      "name": "empty"
+    },
+    {
+      "allocation_unit": null,
+      "error": "format_invalid",
+      "field": "allocation_unit",
+      "name": "null"
+    },
+    {
+      "allocation_unit": "Customer",
+      "error": "format_invalid",
+      "field": "allocation_unit",
+      "name": "capital"
+    },
+    {
+      "allocation_unit": [
+        "customer"
+      ],
+      "error": "format_invalid",
+      "field": "allocation_unit",
+      "name": "list"
+    }
+  ],
+  "refused_calls": [
+    {
+      "allocation_unit": "customer",
+      "decision_id": "dec-1",
+      "error": "format_invalid",
+      "field": "unit_value",
+      "name": "empty_value",
+      "value": ""
+    },
+    {
+      "allocation_unit": "customer",
+      "decision_id": "dec-1",
+      "error": "format_invalid",
+      "field": "unit_value",
+      "name": "number",
+      "value": 1001
+    },
+    {
+      "allocation_unit": "customer",
+      "decision_id": "dec-1",
+      "error": "format_invalid",
+      "field": "unit_value",
+      "name": "too_long",
+      "value": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+  ]
+}

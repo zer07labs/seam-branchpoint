@@ -1,7 +1,7 @@
 # `branchpoint.v1` — normative specification
 
 Status: **§1–§7 contract; §8–§10 SDK wires; §11 lifecycle-owned exploration (decision-api assigner); §12 standing
-allocation (champion, challenger, holdout, thinning; actuator-neutral).** It changes only by a PR to this repo that regenerates the vectors and
+allocation (champion, challenger, holdout, thinning; actuator-neutral); §13 tests: metric, unit, widening steps.** It changes only by a PR to this repo that regenerates the vectors and
 updates their pinned sha256s in `contract/golden-manifest.json`.
 
 It is designed to sit alongside Seam's published experiment shape, its sealed Allocation trailer and `bp2` bucket, and
@@ -892,3 +892,124 @@ challenger slice, so it is a randomised split at `h`, analysed by unit.
   id, so `subj-a` lands in bucket 6314 in both files, and `edge-1870` and `edge-1081` land in buckets 0 and 9999.
 
 The file is produced here, and the hub pins it on its L5 train.
+
+## 13. Tests: metric, unit and widening steps
+
+A test compares options at one decision point. Three things must be said before it starts, and every reader must read them alike: what is
+measured (§13.1), what the test divides by (§13.2), and how the shares grow (§13.3). They are JSON objects inside the control plane's signed
+documents; that signature covers them, so they carry none of their own.
+
+**For all three:** a wrong object is refused as a whole, with `format_invalid` and the name of the first wrong field. A reader never repairs one and never
+fills in a default. Whole numbers only, at most 2^53 − 1. The checks run in this order:
+
+1. The members: all of them stand there and no others. A missing or an unknown one names the object that it belongs to: `metric`, `document`, or `steps.<n>` for step `n`, counted from 1.
+2. The values, in the order of the tables. A wrong value names its member, such as `wait_ms`; inside a step it is `steps.<n>.shares` or `steps.<n>.by_kind`.
+3. The rules between steps (§13.3), step by step: `steps.<n>.smaller`.
+
+A wrong unit name is `allocation_unit`, and a wrong value of a unit `unit_value`.
+
+### 13.1 Metric
+
+```json
+{"key": "refund_cost", "type": "amount", "unit": "EUR", "direction": "lower", "wait_ms": 2592000000, "missing": "zero"}
+```
+
+| Member | Rule |
+|---|---|
+| `key` | `^[a-z][a-z0-9_]{0,62}$`, unique at its decision point |
+| `type` | `result`: right or wrong. `amount`: a named value, a whole number with decimals and a unit |
+| `unit` | `null` for a result. For an amount: three capitals are money (an ISO 4217 code), or another unit, `^[a-z][a-z0-9_]{0,31}$` |
+| `direction` | which way is better: `higher` or `lower`. A result is always `higher`: more right ones are better |
+| `wait_ms` | how long after the decision the result may still happen, at least 1 |
+| `missing` | what it means when nothing was heard by the end of the wait |
+
+`missing` is `not_given` (nothing is known, and it is never counted as a failure), or an answer that the owner of the decision point fixed
+beforehand: `right` or `wrong` for a result, `zero` for an amount.
+
+- **A missing amount is not 0**, and a missing result is not wrong, unless the metric says so.
+- The last millisecond of the wait still belongs to it: at `decided + wait_ms` a reader is `waiting`, one millisecond later `missing` holds.
+- An answer from `missing` is written once, marked as "nothing by the deadline", by the system that keeps the results. A reader of results does not make one up,
+  and a real report always goes before it.
+- A decision point has several metrics, each with its own wait. The point has no waiting time beside them: where one number is needed for the whole
+  point, it is the longest wait of its metrics.
+- A shape says nothing about a list of currencies or about the longest wait that is allowed. The control plane checks both when it signs.
+
+### 13.2 Unit
+
+`allocation_unit` of a decision point names what a test divides by. In one step, all decisions with the same unit and the same kind of case get the same option.
+With shares of their own (`by_kind`, §13.3), two kinds of case can give one unit two options.
+
+| Value | Meaning |
+|---|---|
+| a name, `^[a-z][a-z0-9_]{0,62}$` | a thing in the customer's world, such as `customer` or `order_line`. The call brings its value |
+| `decision` | the decision itself, by its id. Every decision is drawn anew |
+| `no_unit` | nothing is divided here |
+
+- **Refused names:** `subject` and `caller`, because one program that calls for everybody would put everybody into one option; and `required`,
+  because it does not say what is required.
+- **The value** is 1 to 256 bytes of UTF-8, used as given (§1). An empty or longer one, or one that is not text, is refused (`unit_value`).
+- **No unit means the main option.** When the value is missing, or the point says `no_unit`, the decision gets the main option with the share 10000, is recorded
+  as "no unit" and is in no comparison. Otherwise a caller could leave the value out until it gets the option it wants. An empty value is a mistake and not "no unit".
+- With `decision` and `no_unit`, a value that a call brings is not used.
+- **The unit is fixed** for the life of a decision point. Another unit is another decision point. A call brings a value, never the name.
+
+### 13.3 Widening steps
+
+```json
+{"main": "now", "options": ["now", "a", "b"], "choice": "case", "step": 2,
+ "steps": [{"shares": [8000, 1000, 1000]}, {"shares": [5000, 2500, 2500]}]}
+```
+
+| Member | Rule |
+|---|---|
+| `options` | 2 to 16 different ids, `^[a-z][a-z0-9-]{0,31}$` |
+| `main` | one of them: the option in force. All others are **new options** |
+| `choice` | `decision`: drawn for every decision. `case`: drawn once, at the start of a case |
+| `steps` | 1 to 32 steps in their order. `shares` has one share for each option, in the order of `options`, in 1/10000; together exactly 10000 |
+| `step` | the step in force, counted from 1 |
+
+A step may also have `by_kind`, the one member that may be left out: an object with at least one member, from the kind of case (1 to 256 bytes of UTF-8) to a list
+of shares under the same rules as `shares`. An empty object is refused. A kind that is not in it goes by `shares` of that step. So one document can give each kind of case its own speed. A plain split is a document with one step.
+
+- **From one step to the next no new option gets smaller**, also not for a kind of case (`steps.<n>.smaller`, `n` being the later step). A change that needs this is a new test.
+- Moving on is a newly signed document with a higher `step`; going back is one with a lower `step`. Going on again gives everybody the same option as before.
+- A step that was in force is not changed any more, and `main` and `options` are not either. New steps may be added at the end.
+- `choice` `case` needs a unit other than `decision`. The unit then has to be known when the case starts.
+
+**The draw.** The bucket is the `bp2` bucket of §12.4, over the 32 bytes of the test's salt, the test's id and the unit, both as their UTF-8 bytes (§1).
+The ranges that belong to the options are built step by step, up to the step in force, from the shares that hold for the kind of the case:
+
+```
+bucket = u64be(HMAC-SHA256(salt, "bp2\n" ‖ experiment_id ‖ "\n" ‖ unit)[0..8]) mod 10000
+
+end = 0; every new option has 0
+for each step 1 .. step:
+    for each new option, in the order of `options`:
+        gain = its share in this step - its share in the step before
+        if gain > 0: it also gets the range [end, end + gain); end = end + gain
+a bucket in no range belongs to main
+```
+
+A range once given never moves, so within one kind of case **growing a share moves nobody out of a new option**: units only move from main to a new option. The share is exact in every step.
+The ranges of §3, one after the other by share, do not do this with three options. From 8000, 1000, 1000 to 5000, 2500, 2500 they
+move everybody who had the first new option to another one. With two options both rules keep everybody.
+
+**What a decision gets:** the option, and `share_bp`, the share that this option had in the step in force, for the kind of the case.
+
+- With `choice` `case`, the option and the share of the start stay until the case ends, also when the step changes meanwhile. They are read from the record of the start and never drawn again.
+- Without a unit: main, 10000 (§13.2).
+
+- **Paused:** every new choice is main, 10000. A case that is already open keeps its option. Taking an option away from open cases too is a
+  withdrawal of that option, not a pause, and not part of this format.
+
+**Not in use yet.** The runtime draws by the ranges of §3 until its own change to the ranges above. **Until then a test with three or more options MUST NOT be widened**;
+one with two options may be. These steps are not part of the SDK document (§8), and no released SDK reads them.
+
+### 13.4 Examples
+
+In `contract/golden/branchpoint/`, generated byte for byte alike by both references:
+
+- `metric_definition_golden.json`: `accepted`, `refused` with the field each must name, and `nothing_heard` at both sides of the end of the wait;
+- `allocation_unit_golden.json`: `accepted` and `refused` names, `calls` with the unit that each is divided by (`null` with `no_unit: true`), and `refused_calls`;
+- `widening_steps_golden.json`: `accepted` documents with their ranges in every step, `choices` (what a unit gets in every step), `cases` (the same case before and after a
+  step, for both kinds of `choice`), and `refused`. The salt is a test salt.

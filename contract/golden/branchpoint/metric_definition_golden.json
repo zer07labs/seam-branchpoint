@@ -1,0 +1,304 @@
+{
+  "accepted": [
+    {
+      "metric": {
+        "direction": "higher",
+        "key": "approved_well",
+        "missing": "not_given",
+        "type": "result",
+        "unit": null,
+        "wait_ms": 2592000000
+      },
+      "name": "result_not_given",
+      "why": "right or wrong; when nothing is heard, nothing is known"
+    },
+    {
+      "metric": {
+        "direction": "higher",
+        "key": "no_complaint",
+        "missing": "right",
+        "type": "result",
+        "unit": null,
+        "wait_ms": 7776000000
+      },
+      "name": "result_silence_is_right",
+      "why": "no complaint within 90 days means that the decision was right"
+    },
+    {
+      "metric": {
+        "direction": "higher",
+        "key": "confirmed",
+        "missing": "wrong",
+        "type": "result",
+        "unit": null,
+        "wait_ms": 86400000
+      },
+      "name": "result_silence_is_wrong",
+      "why": "an order that is not confirmed within a day was wrong"
+    },
+    {
+      "metric": {
+        "direction": "lower",
+        "key": "refund_cost",
+        "missing": "zero",
+        "type": "amount",
+        "unit": "EUR",
+        "wait_ms": 2592000000
+      },
+      "name": "money_lower_silence_is_zero",
+      "why": "no refund within 30 days means that it cost nothing"
+    },
+    {
+      "metric": {
+        "direction": "higher",
+        "key": "basket_value",
+        "missing": "not_given",
+        "type": "amount",
+        "unit": "USD",
+        "wait_ms": 604800000
+      },
+      "name": "money_not_given",
+      "why": "a missing amount is not 0 unless the metric says so"
+    },
+    {
+      "metric": {
+        "direction": "lower",
+        "key": "handling_time",
+        "missing": "not_given",
+        "type": "amount",
+        "unit": "minutes",
+        "wait_ms": 172800000
+      },
+      "name": "other_unit",
+      "why": "an amount that is not money"
+    }
+  ],
+  "nothing_heard": [
+    {
+      "decided_at_ms": 1800000000000,
+      "means": "waiting",
+      "metric": "result_not_given",
+      "now_ms": 1802592000000
+    },
+    {
+      "decided_at_ms": 1800000000000,
+      "means": "not_given",
+      "metric": "result_not_given",
+      "now_ms": 1802592000001
+    },
+    {
+      "decided_at_ms": 1800000000000,
+      "means": "waiting",
+      "metric": "result_silence_is_right",
+      "now_ms": 1807776000000
+    },
+    {
+      "decided_at_ms": 1800000000000,
+      "means": "right",
+      "metric": "result_silence_is_right",
+      "now_ms": 1807776000001
+    },
+    {
+      "decided_at_ms": 1800000000000,
+      "means": "waiting",
+      "metric": "money_lower_silence_is_zero",
+      "now_ms": 1802592000000
+    },
+    {
+      "decided_at_ms": 1800000000000,
+      "means": "zero",
+      "metric": "money_lower_silence_is_zero",
+      "now_ms": 1802592000001
+    }
+  ],
+  "refused": [
+    {
+      "error": "format_invalid",
+      "field": "metric",
+      "metric": "refund_cost",
+      "name": "name_only"
+    },
+    {
+      "error": "format_invalid",
+      "field": "metric",
+      "metric": {
+        "direction": "lower",
+        "key": "refund_cost",
+        "type": "amount",
+        "unit": "EUR",
+        "wait_ms": 2592000000
+      },
+      "name": "missing_left_out"
+    },
+    {
+      "error": "format_invalid",
+      "field": "metric",
+      "metric": {
+        "direction": "lower",
+        "key": "refund_cost",
+        "missing": "zero",
+        "type": "amount",
+        "unit": "EUR",
+        "wait_ms": 2592000000,
+        "weight": 1
+      },
+      "name": "unknown_key"
+    },
+    {
+      "error": "format_invalid",
+      "field": "key",
+      "metric": {
+        "direction": "lower",
+        "key": "Refund",
+        "missing": "zero",
+        "type": "amount",
+        "unit": "EUR",
+        "wait_ms": 2592000000
+      },
+      "name": "key_capital"
+    },
+    {
+      "error": "format_invalid",
+      "field": "type",
+      "metric": {
+        "direction": "lower",
+        "key": "refund_cost",
+        "missing": "zero",
+        "type": "label",
+        "unit": "EUR",
+        "wait_ms": 2592000000
+      },
+      "name": "type_unknown"
+    },
+    {
+      "error": "format_invalid",
+      "field": "unit",
+      "metric": {
+        "direction": "higher",
+        "key": "approved_well",
+        "missing": "not_given",
+        "type": "result",
+        "unit": "EUR",
+        "wait_ms": 2592000000
+      },
+      "name": "result_with_unit"
+    },
+    {
+      "error": "format_invalid",
+      "field": "unit",
+      "metric": {
+        "direction": "lower",
+        "key": "refund_cost",
+        "missing": "zero",
+        "type": "amount",
+        "unit": null,
+        "wait_ms": 2592000000
+      },
+      "name": "amount_without_unit"
+    },
+    {
+      "error": "format_invalid",
+      "field": "unit",
+      "metric": {
+        "direction": "lower",
+        "key": "refund_cost",
+        "missing": "zero",
+        "type": "amount",
+        "unit": "Eur",
+        "wait_ms": 2592000000
+      },
+      "name": "unit_mixed_case"
+    },
+    {
+      "error": "format_invalid",
+      "field": "direction",
+      "metric": {
+        "direction": "max",
+        "key": "refund_cost",
+        "missing": "zero",
+        "type": "amount",
+        "unit": "EUR",
+        "wait_ms": 2592000000
+      },
+      "name": "direction_max"
+    },
+    {
+      "error": "format_invalid",
+      "field": "direction",
+      "metric": {
+        "direction": "lower",
+        "key": "approved_well",
+        "missing": "not_given",
+        "type": "result",
+        "unit": null,
+        "wait_ms": 2592000000
+      },
+      "name": "result_lower"
+    },
+    {
+      "error": "format_invalid",
+      "field": "wait_ms",
+      "metric": {
+        "direction": "lower",
+        "key": "refund_cost",
+        "missing": "zero",
+        "type": "amount",
+        "unit": "EUR",
+        "wait_ms": 0
+      },
+      "name": "wait_0"
+    },
+    {
+      "error": "format_invalid",
+      "field": "wait_ms",
+      "metric": {
+        "direction": "lower",
+        "key": "refund_cost",
+        "missing": "zero",
+        "type": "amount",
+        "unit": "EUR",
+        "wait_ms": "30d"
+      },
+      "name": "wait_text"
+    },
+    {
+      "error": "format_invalid",
+      "field": "missing",
+      "metric": {
+        "direction": "lower",
+        "key": "refund_cost",
+        "missing": null,
+        "type": "amount",
+        "unit": "EUR",
+        "wait_ms": 2592000000
+      },
+      "name": "missing_null"
+    },
+    {
+      "error": "format_invalid",
+      "field": "missing",
+      "metric": {
+        "direction": "lower",
+        "key": "refund_cost",
+        "missing": "wrong",
+        "type": "amount",
+        "unit": "EUR",
+        "wait_ms": 2592000000
+      },
+      "name": "amount_missing_wrong"
+    },
+    {
+      "error": "format_invalid",
+      "field": "missing",
+      "metric": {
+        "direction": "higher",
+        "key": "approved_well",
+        "missing": "zero",
+        "type": "result",
+        "unit": null,
+        "wait_ms": 2592000000
+      },
+      "name": "result_missing_zero"
+    }
+  ]
+}
