@@ -1,0 +1,2406 @@
+{
+  "accepted": [
+    {
+      "document": {
+        "choice": "decision",
+        "main": "now",
+        "options": [
+          "now",
+          "new"
+        ],
+        "step": 1,
+        "steps": [
+          {
+            "shares": [
+              5000,
+              5000
+            ]
+          }
+        ]
+      },
+      "name": "one_step",
+      "ranges": [
+        {
+          "kind": null,
+          "ranges": [
+            [
+              0,
+              5000,
+              "new"
+            ]
+          ],
+          "step": 1
+        }
+      ],
+      "why": "a plain split is one step"
+    },
+    {
+      "document": {
+        "choice": "case",
+        "main": "now",
+        "options": [
+          "now",
+          "new"
+        ],
+        "step": 2,
+        "steps": [
+          {
+            "shares": [
+              9000,
+              1000
+            ]
+          },
+          {
+            "shares": [
+              5000,
+              5000
+            ]
+          },
+          {
+            "shares": [
+              0,
+              10000
+            ]
+          }
+        ]
+      },
+      "name": "two_options",
+      "ranges": [
+        {
+          "kind": null,
+          "ranges": [
+            [
+              0,
+              1000,
+              "new"
+            ]
+          ],
+          "step": 1
+        },
+        {
+          "kind": null,
+          "ranges": [
+            [
+              0,
+              1000,
+              "new"
+            ],
+            [
+              1000,
+              5000,
+              "new"
+            ]
+          ],
+          "step": 2
+        },
+        {
+          "kind": null,
+          "ranges": [
+            [
+              0,
+              1000,
+              "new"
+            ],
+            [
+              1000,
+              5000,
+              "new"
+            ],
+            [
+              5000,
+              10000,
+              "new"
+            ]
+          ],
+          "step": 3
+        }
+      ],
+      "why": "10, 50, then 100 percent"
+    },
+    {
+      "document": {
+        "choice": "case",
+        "main": "now",
+        "options": [
+          "now",
+          "a",
+          "b"
+        ],
+        "step": 2,
+        "steps": [
+          {
+            "shares": [
+              8000,
+              1000,
+              1000
+            ]
+          },
+          {
+            "shares": [
+              5000,
+              2500,
+              2500
+            ]
+          },
+          {
+            "shares": [
+              1000,
+              2500,
+              6500
+            ]
+          }
+        ]
+      },
+      "name": "three_options",
+      "ranges": [
+        {
+          "kind": null,
+          "ranges": [
+            [
+              0,
+              1000,
+              "a"
+            ],
+            [
+              1000,
+              2000,
+              "b"
+            ]
+          ],
+          "step": 1
+        },
+        {
+          "kind": null,
+          "ranges": [
+            [
+              0,
+              1000,
+              "a"
+            ],
+            [
+              1000,
+              2000,
+              "b"
+            ],
+            [
+              2000,
+              3500,
+              "a"
+            ],
+            [
+              3500,
+              5000,
+              "b"
+            ]
+          ],
+          "step": 2
+        },
+        {
+          "kind": null,
+          "ranges": [
+            [
+              0,
+              1000,
+              "a"
+            ],
+            [
+              1000,
+              2000,
+              "b"
+            ],
+            [
+              2000,
+              3500,
+              "a"
+            ],
+            [
+              3500,
+              5000,
+              "b"
+            ],
+            [
+              5000,
+              9000,
+              "b"
+            ]
+          ],
+          "step": 3
+        }
+      ],
+      "why": "two new options grow together; each keeps everybody"
+    },
+    {
+      "document": {
+        "choice": "decision",
+        "main": "now",
+        "options": [
+          "a",
+          "now",
+          "b"
+        ],
+        "step": 3,
+        "steps": [
+          {
+            "shares": [
+              500,
+              9500,
+              0
+            ]
+          },
+          {
+            "shares": [
+              500,
+              9000,
+              500
+            ]
+          },
+          {
+            "shares": [
+              2000,
+              6000,
+              2000
+            ]
+          }
+        ]
+      },
+      "name": "main_in_the_middle",
+      "ranges": [
+        {
+          "kind": null,
+          "ranges": [
+            [
+              0,
+              500,
+              "a"
+            ]
+          ],
+          "step": 1
+        },
+        {
+          "kind": null,
+          "ranges": [
+            [
+              0,
+              500,
+              "a"
+            ],
+            [
+              500,
+              1000,
+              "b"
+            ]
+          ],
+          "step": 2
+        },
+        {
+          "kind": null,
+          "ranges": [
+            [
+              0,
+              500,
+              "a"
+            ],
+            [
+              500,
+              1000,
+              "b"
+            ],
+            [
+              1000,
+              2500,
+              "a"
+            ],
+            [
+              2500,
+              4000,
+              "b"
+            ]
+          ],
+          "step": 3
+        }
+      ],
+      "why": "the order of the options changes no rule; b starts later"
+    },
+    {
+      "document": {
+        "choice": "case",
+        "main": "now",
+        "options": [
+          "now",
+          "a",
+          "b"
+        ],
+        "step": 2,
+        "steps": [
+          {
+            "by_kind": {
+              "large": [
+                9800,
+                100,
+                100
+              ]
+            },
+            "shares": [
+              8000,
+              1000,
+              1000
+            ]
+          },
+          {
+            "by_kind": {
+              "large": [
+                9000,
+                500,
+                500
+              ]
+            },
+            "shares": [
+              4000,
+              3000,
+              3000
+            ]
+          }
+        ]
+      },
+      "name": "by_kind",
+      "ranges": [
+        {
+          "kind": null,
+          "ranges": [
+            [
+              0,
+              1000,
+              "a"
+            ],
+            [
+              1000,
+              2000,
+              "b"
+            ]
+          ],
+          "step": 1
+        },
+        {
+          "kind": null,
+          "ranges": [
+            [
+              0,
+              1000,
+              "a"
+            ],
+            [
+              1000,
+              2000,
+              "b"
+            ],
+            [
+              2000,
+              4000,
+              "a"
+            ],
+            [
+              4000,
+              6000,
+              "b"
+            ]
+          ],
+          "step": 2
+        },
+        {
+          "kind": "large",
+          "ranges": [
+            [
+              0,
+              100,
+              "a"
+            ],
+            [
+              100,
+              200,
+              "b"
+            ]
+          ],
+          "step": 1
+        },
+        {
+          "kind": "large",
+          "ranges": [
+            [
+              0,
+              100,
+              "a"
+            ],
+            [
+              100,
+              200,
+              "b"
+            ],
+            [
+              200,
+              600,
+              "a"
+            ],
+            [
+              600,
+              1000,
+              "b"
+            ]
+          ],
+          "step": 2
+        }
+      ],
+      "why": "large orders grow more slowly, small ones go by the general shares"
+    }
+  ],
+  "bucket_version": "bp2",
+  "cases": [
+    {
+      "choice": "case",
+      "document": "three_options",
+      "first": {
+        "option": "now",
+        "share_bp": 8000
+      },
+      "first_step": 1,
+      "later": {
+        "option": "now",
+        "share_bp": 8000
+      },
+      "later_step": 2,
+      "unit": "c-4"
+    },
+    {
+      "choice": "decision",
+      "document": "three_options",
+      "first": {
+        "option": "now",
+        "share_bp": 8000
+      },
+      "first_step": 1,
+      "later": {
+        "option": "a",
+        "share_bp": 2500
+      },
+      "later_step": 2,
+      "unit": "c-4"
+    }
+  ],
+  "choices": [
+    {
+      "bucket": null,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 10000
+        }
+      ],
+      "document": "one_step",
+      "kind": null,
+      "unit": null
+    },
+    {
+      "bucket": 9818,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 5000
+        }
+      ],
+      "document": "one_step",
+      "kind": null,
+      "unit": "c-1"
+    },
+    {
+      "bucket": 7933,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 5000
+        }
+      ],
+      "document": "one_step",
+      "kind": null,
+      "unit": "c-2"
+    },
+    {
+      "bucket": 949,
+      "by_step": [
+        {
+          "option": "new",
+          "share_bp": 5000
+        }
+      ],
+      "document": "one_step",
+      "kind": null,
+      "unit": "c-3"
+    },
+    {
+      "bucket": 2935,
+      "by_step": [
+        {
+          "option": "new",
+          "share_bp": 5000
+        }
+      ],
+      "document": "one_step",
+      "kind": null,
+      "unit": "c-4"
+    },
+    {
+      "bucket": 3521,
+      "by_step": [
+        {
+          "option": "new",
+          "share_bp": 5000
+        }
+      ],
+      "document": "one_step",
+      "kind": null,
+      "unit": "c-5"
+    },
+    {
+      "bucket": 6596,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 5000
+        }
+      ],
+      "document": "one_step",
+      "kind": null,
+      "unit": "c-6"
+    },
+    {
+      "bucket": 183,
+      "by_step": [
+        {
+          "option": "new",
+          "share_bp": 5000
+        }
+      ],
+      "document": "one_step",
+      "kind": null,
+      "unit": "c-7"
+    },
+    {
+      "bucket": 6646,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 5000
+        }
+      ],
+      "document": "one_step",
+      "kind": null,
+      "unit": "c-8"
+    },
+    {
+      "bucket": 7876,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 5000
+        }
+      ],
+      "document": "one_step",
+      "kind": null,
+      "unit": "c-9"
+    },
+    {
+      "bucket": 7562,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 5000
+        }
+      ],
+      "document": "one_step",
+      "kind": null,
+      "unit": "c-10"
+    },
+    {
+      "bucket": 7044,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 5000
+        }
+      ],
+      "document": "one_step",
+      "kind": null,
+      "unit": "c-11"
+    },
+    {
+      "bucket": 8248,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 5000
+        }
+      ],
+      "document": "one_step",
+      "kind": null,
+      "unit": "c-12"
+    },
+    {
+      "bucket": null,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 10000
+        },
+        {
+          "option": "now",
+          "share_bp": 10000
+        },
+        {
+          "option": "now",
+          "share_bp": 10000
+        }
+      ],
+      "document": "two_options",
+      "kind": null,
+      "unit": null
+    },
+    {
+      "bucket": 9818,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "now",
+          "share_bp": 5000
+        },
+        {
+          "option": "new",
+          "share_bp": 10000
+        }
+      ],
+      "document": "two_options",
+      "kind": null,
+      "unit": "c-1"
+    },
+    {
+      "bucket": 7933,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "now",
+          "share_bp": 5000
+        },
+        {
+          "option": "new",
+          "share_bp": 10000
+        }
+      ],
+      "document": "two_options",
+      "kind": null,
+      "unit": "c-2"
+    },
+    {
+      "bucket": 949,
+      "by_step": [
+        {
+          "option": "new",
+          "share_bp": 1000
+        },
+        {
+          "option": "new",
+          "share_bp": 5000
+        },
+        {
+          "option": "new",
+          "share_bp": 10000
+        }
+      ],
+      "document": "two_options",
+      "kind": null,
+      "unit": "c-3"
+    },
+    {
+      "bucket": 2935,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "new",
+          "share_bp": 5000
+        },
+        {
+          "option": "new",
+          "share_bp": 10000
+        }
+      ],
+      "document": "two_options",
+      "kind": null,
+      "unit": "c-4"
+    },
+    {
+      "bucket": 3521,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "new",
+          "share_bp": 5000
+        },
+        {
+          "option": "new",
+          "share_bp": 10000
+        }
+      ],
+      "document": "two_options",
+      "kind": null,
+      "unit": "c-5"
+    },
+    {
+      "bucket": 6596,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "now",
+          "share_bp": 5000
+        },
+        {
+          "option": "new",
+          "share_bp": 10000
+        }
+      ],
+      "document": "two_options",
+      "kind": null,
+      "unit": "c-6"
+    },
+    {
+      "bucket": 183,
+      "by_step": [
+        {
+          "option": "new",
+          "share_bp": 1000
+        },
+        {
+          "option": "new",
+          "share_bp": 5000
+        },
+        {
+          "option": "new",
+          "share_bp": 10000
+        }
+      ],
+      "document": "two_options",
+      "kind": null,
+      "unit": "c-7"
+    },
+    {
+      "bucket": 6646,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "now",
+          "share_bp": 5000
+        },
+        {
+          "option": "new",
+          "share_bp": 10000
+        }
+      ],
+      "document": "two_options",
+      "kind": null,
+      "unit": "c-8"
+    },
+    {
+      "bucket": 7876,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "now",
+          "share_bp": 5000
+        },
+        {
+          "option": "new",
+          "share_bp": 10000
+        }
+      ],
+      "document": "two_options",
+      "kind": null,
+      "unit": "c-9"
+    },
+    {
+      "bucket": 7562,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "now",
+          "share_bp": 5000
+        },
+        {
+          "option": "new",
+          "share_bp": 10000
+        }
+      ],
+      "document": "two_options",
+      "kind": null,
+      "unit": "c-10"
+    },
+    {
+      "bucket": 7044,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "now",
+          "share_bp": 5000
+        },
+        {
+          "option": "new",
+          "share_bp": 10000
+        }
+      ],
+      "document": "two_options",
+      "kind": null,
+      "unit": "c-11"
+    },
+    {
+      "bucket": 8248,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "now",
+          "share_bp": 5000
+        },
+        {
+          "option": "new",
+          "share_bp": 10000
+        }
+      ],
+      "document": "two_options",
+      "kind": null,
+      "unit": "c-12"
+    },
+    {
+      "bucket": null,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 10000
+        },
+        {
+          "option": "now",
+          "share_bp": 10000
+        },
+        {
+          "option": "now",
+          "share_bp": 10000
+        }
+      ],
+      "document": "three_options",
+      "kind": null,
+      "unit": null
+    },
+    {
+      "bucket": 9818,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "now",
+          "share_bp": 5000
+        },
+        {
+          "option": "now",
+          "share_bp": 1000
+        }
+      ],
+      "document": "three_options",
+      "kind": null,
+      "unit": "c-1"
+    },
+    {
+      "bucket": 7933,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "now",
+          "share_bp": 5000
+        },
+        {
+          "option": "b",
+          "share_bp": 6500
+        }
+      ],
+      "document": "three_options",
+      "kind": null,
+      "unit": "c-2"
+    },
+    {
+      "bucket": 949,
+      "by_step": [
+        {
+          "option": "a",
+          "share_bp": 1000
+        },
+        {
+          "option": "a",
+          "share_bp": 2500
+        },
+        {
+          "option": "a",
+          "share_bp": 2500
+        }
+      ],
+      "document": "three_options",
+      "kind": null,
+      "unit": "c-3"
+    },
+    {
+      "bucket": 2935,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "a",
+          "share_bp": 2500
+        },
+        {
+          "option": "a",
+          "share_bp": 2500
+        }
+      ],
+      "document": "three_options",
+      "kind": null,
+      "unit": "c-4"
+    },
+    {
+      "bucket": 3521,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "b",
+          "share_bp": 2500
+        },
+        {
+          "option": "b",
+          "share_bp": 6500
+        }
+      ],
+      "document": "three_options",
+      "kind": null,
+      "unit": "c-5"
+    },
+    {
+      "bucket": 6596,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "now",
+          "share_bp": 5000
+        },
+        {
+          "option": "b",
+          "share_bp": 6500
+        }
+      ],
+      "document": "three_options",
+      "kind": null,
+      "unit": "c-6"
+    },
+    {
+      "bucket": 183,
+      "by_step": [
+        {
+          "option": "a",
+          "share_bp": 1000
+        },
+        {
+          "option": "a",
+          "share_bp": 2500
+        },
+        {
+          "option": "a",
+          "share_bp": 2500
+        }
+      ],
+      "document": "three_options",
+      "kind": null,
+      "unit": "c-7"
+    },
+    {
+      "bucket": 6646,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "now",
+          "share_bp": 5000
+        },
+        {
+          "option": "b",
+          "share_bp": 6500
+        }
+      ],
+      "document": "three_options",
+      "kind": null,
+      "unit": "c-8"
+    },
+    {
+      "bucket": 7876,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "now",
+          "share_bp": 5000
+        },
+        {
+          "option": "b",
+          "share_bp": 6500
+        }
+      ],
+      "document": "three_options",
+      "kind": null,
+      "unit": "c-9"
+    },
+    {
+      "bucket": 7562,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "now",
+          "share_bp": 5000
+        },
+        {
+          "option": "b",
+          "share_bp": 6500
+        }
+      ],
+      "document": "three_options",
+      "kind": null,
+      "unit": "c-10"
+    },
+    {
+      "bucket": 7044,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "now",
+          "share_bp": 5000
+        },
+        {
+          "option": "b",
+          "share_bp": 6500
+        }
+      ],
+      "document": "three_options",
+      "kind": null,
+      "unit": "c-11"
+    },
+    {
+      "bucket": 8248,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "now",
+          "share_bp": 5000
+        },
+        {
+          "option": "b",
+          "share_bp": 6500
+        }
+      ],
+      "document": "three_options",
+      "kind": null,
+      "unit": "c-12"
+    },
+    {
+      "bucket": null,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 10000
+        },
+        {
+          "option": "now",
+          "share_bp": 10000
+        },
+        {
+          "option": "now",
+          "share_bp": 10000
+        }
+      ],
+      "document": "main_in_the_middle",
+      "kind": null,
+      "unit": null
+    },
+    {
+      "bucket": 9818,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9500
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "now",
+          "share_bp": 6000
+        }
+      ],
+      "document": "main_in_the_middle",
+      "kind": null,
+      "unit": "c-1"
+    },
+    {
+      "bucket": 7933,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9500
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "now",
+          "share_bp": 6000
+        }
+      ],
+      "document": "main_in_the_middle",
+      "kind": null,
+      "unit": "c-2"
+    },
+    {
+      "bucket": 949,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9500
+        },
+        {
+          "option": "b",
+          "share_bp": 500
+        },
+        {
+          "option": "b",
+          "share_bp": 2000
+        }
+      ],
+      "document": "main_in_the_middle",
+      "kind": null,
+      "unit": "c-3"
+    },
+    {
+      "bucket": 2935,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9500
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "b",
+          "share_bp": 2000
+        }
+      ],
+      "document": "main_in_the_middle",
+      "kind": null,
+      "unit": "c-4"
+    },
+    {
+      "bucket": 3521,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9500
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "b",
+          "share_bp": 2000
+        }
+      ],
+      "document": "main_in_the_middle",
+      "kind": null,
+      "unit": "c-5"
+    },
+    {
+      "bucket": 6596,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9500
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "now",
+          "share_bp": 6000
+        }
+      ],
+      "document": "main_in_the_middle",
+      "kind": null,
+      "unit": "c-6"
+    },
+    {
+      "bucket": 183,
+      "by_step": [
+        {
+          "option": "a",
+          "share_bp": 500
+        },
+        {
+          "option": "a",
+          "share_bp": 500
+        },
+        {
+          "option": "a",
+          "share_bp": 2000
+        }
+      ],
+      "document": "main_in_the_middle",
+      "kind": null,
+      "unit": "c-7"
+    },
+    {
+      "bucket": 6646,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9500
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "now",
+          "share_bp": 6000
+        }
+      ],
+      "document": "main_in_the_middle",
+      "kind": null,
+      "unit": "c-8"
+    },
+    {
+      "bucket": 7876,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9500
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "now",
+          "share_bp": 6000
+        }
+      ],
+      "document": "main_in_the_middle",
+      "kind": null,
+      "unit": "c-9"
+    },
+    {
+      "bucket": 7562,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9500
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "now",
+          "share_bp": 6000
+        }
+      ],
+      "document": "main_in_the_middle",
+      "kind": null,
+      "unit": "c-10"
+    },
+    {
+      "bucket": 7044,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9500
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "now",
+          "share_bp": 6000
+        }
+      ],
+      "document": "main_in_the_middle",
+      "kind": null,
+      "unit": "c-11"
+    },
+    {
+      "bucket": 8248,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9500
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        },
+        {
+          "option": "now",
+          "share_bp": 6000
+        }
+      ],
+      "document": "main_in_the_middle",
+      "kind": null,
+      "unit": "c-12"
+    },
+    {
+      "bucket": null,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 10000
+        },
+        {
+          "option": "now",
+          "share_bp": 10000
+        }
+      ],
+      "document": "by_kind",
+      "kind": null,
+      "unit": null
+    },
+    {
+      "bucket": 9818,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "now",
+          "share_bp": 4000
+        }
+      ],
+      "document": "by_kind",
+      "kind": null,
+      "unit": "c-1"
+    },
+    {
+      "bucket": 7933,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "now",
+          "share_bp": 4000
+        }
+      ],
+      "document": "by_kind",
+      "kind": null,
+      "unit": "c-2"
+    },
+    {
+      "bucket": 949,
+      "by_step": [
+        {
+          "option": "a",
+          "share_bp": 1000
+        },
+        {
+          "option": "a",
+          "share_bp": 3000
+        }
+      ],
+      "document": "by_kind",
+      "kind": null,
+      "unit": "c-3"
+    },
+    {
+      "bucket": 2935,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "a",
+          "share_bp": 3000
+        }
+      ],
+      "document": "by_kind",
+      "kind": null,
+      "unit": "c-4"
+    },
+    {
+      "bucket": 3521,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "a",
+          "share_bp": 3000
+        }
+      ],
+      "document": "by_kind",
+      "kind": null,
+      "unit": "c-5"
+    },
+    {
+      "bucket": 6596,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "now",
+          "share_bp": 4000
+        }
+      ],
+      "document": "by_kind",
+      "kind": null,
+      "unit": "c-6"
+    },
+    {
+      "bucket": 183,
+      "by_step": [
+        {
+          "option": "a",
+          "share_bp": 1000
+        },
+        {
+          "option": "a",
+          "share_bp": 3000
+        }
+      ],
+      "document": "by_kind",
+      "kind": null,
+      "unit": "c-7"
+    },
+    {
+      "bucket": 6646,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "now",
+          "share_bp": 4000
+        }
+      ],
+      "document": "by_kind",
+      "kind": null,
+      "unit": "c-8"
+    },
+    {
+      "bucket": 7876,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "now",
+          "share_bp": 4000
+        }
+      ],
+      "document": "by_kind",
+      "kind": null,
+      "unit": "c-9"
+    },
+    {
+      "bucket": 7562,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "now",
+          "share_bp": 4000
+        }
+      ],
+      "document": "by_kind",
+      "kind": null,
+      "unit": "c-10"
+    },
+    {
+      "bucket": 7044,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "now",
+          "share_bp": 4000
+        }
+      ],
+      "document": "by_kind",
+      "kind": null,
+      "unit": "c-11"
+    },
+    {
+      "bucket": 8248,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 8000
+        },
+        {
+          "option": "now",
+          "share_bp": 4000
+        }
+      ],
+      "document": "by_kind",
+      "kind": null,
+      "unit": "c-12"
+    },
+    {
+      "bucket": null,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 10000
+        },
+        {
+          "option": "now",
+          "share_bp": 10000
+        }
+      ],
+      "document": "by_kind",
+      "kind": "large",
+      "unit": null
+    },
+    {
+      "bucket": 9818,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9800
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        }
+      ],
+      "document": "by_kind",
+      "kind": "large",
+      "unit": "c-1"
+    },
+    {
+      "bucket": 7933,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9800
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        }
+      ],
+      "document": "by_kind",
+      "kind": "large",
+      "unit": "c-2"
+    },
+    {
+      "bucket": 949,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9800
+        },
+        {
+          "option": "b",
+          "share_bp": 500
+        }
+      ],
+      "document": "by_kind",
+      "kind": "large",
+      "unit": "c-3"
+    },
+    {
+      "bucket": 2935,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9800
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        }
+      ],
+      "document": "by_kind",
+      "kind": "large",
+      "unit": "c-4"
+    },
+    {
+      "bucket": 3521,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9800
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        }
+      ],
+      "document": "by_kind",
+      "kind": "large",
+      "unit": "c-5"
+    },
+    {
+      "bucket": 6596,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9800
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        }
+      ],
+      "document": "by_kind",
+      "kind": "large",
+      "unit": "c-6"
+    },
+    {
+      "bucket": 183,
+      "by_step": [
+        {
+          "option": "b",
+          "share_bp": 100
+        },
+        {
+          "option": "b",
+          "share_bp": 500
+        }
+      ],
+      "document": "by_kind",
+      "kind": "large",
+      "unit": "c-7"
+    },
+    {
+      "bucket": 6646,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9800
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        }
+      ],
+      "document": "by_kind",
+      "kind": "large",
+      "unit": "c-8"
+    },
+    {
+      "bucket": 7876,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9800
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        }
+      ],
+      "document": "by_kind",
+      "kind": "large",
+      "unit": "c-9"
+    },
+    {
+      "bucket": 7562,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9800
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        }
+      ],
+      "document": "by_kind",
+      "kind": "large",
+      "unit": "c-10"
+    },
+    {
+      "bucket": 7044,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9800
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        }
+      ],
+      "document": "by_kind",
+      "kind": "large",
+      "unit": "c-11"
+    },
+    {
+      "bucket": 8248,
+      "by_step": [
+        {
+          "option": "now",
+          "share_bp": 9800
+        },
+        {
+          "option": "now",
+          "share_bp": 9000
+        }
+      ],
+      "document": "by_kind",
+      "kind": "large",
+      "unit": "c-12"
+    }
+  ],
+  "experiment_id": "01J00000000000000000000013",
+  "refused": [
+    {
+      "allocation_unit": "customer",
+      "document": {
+        "choice": "case",
+        "main": "now",
+        "options": [
+          "now",
+          "a",
+          "b"
+        ],
+        "step": 2,
+        "steps": [
+          {
+            "shares": [
+              8000,
+              1000,
+              1000
+            ]
+          },
+          {
+            "shares": [
+              5000,
+              500,
+              4500
+            ]
+          }
+        ]
+      },
+      "error": "format_invalid",
+      "field": "steps.2.smaller",
+      "name": "option_gets_smaller"
+    },
+    {
+      "allocation_unit": "customer",
+      "document": {
+        "choice": "case",
+        "main": "now",
+        "options": [
+          "now",
+          "a",
+          "b"
+        ],
+        "step": 2,
+        "steps": [
+          {
+            "shares": [
+              8000,
+              1000,
+              1000
+            ]
+          },
+          {
+            "by_kind": {
+              "large": [
+                9500,
+                0,
+                500
+              ]
+            },
+            "shares": [
+              5000,
+              2500,
+              2500
+            ]
+          }
+        ]
+      },
+      "error": "format_invalid",
+      "field": "steps.2.smaller",
+      "name": "kind_gets_smaller"
+    },
+    {
+      "allocation_unit": "customer",
+      "document": {
+        "choice": "case",
+        "main": "now",
+        "options": [
+          "now",
+          "a",
+          "b"
+        ],
+        "step": 2,
+        "steps": [
+          {
+            "by_kind": {
+              "large": [
+                2000,
+                4000,
+                4000
+              ]
+            },
+            "shares": [
+              8000,
+              1000,
+              1000
+            ]
+          },
+          {
+            "shares": [
+              5000,
+              2500,
+              2500
+            ]
+          }
+        ]
+      },
+      "error": "format_invalid",
+      "field": "steps.2.smaller",
+      "name": "kind_dropped_gets_smaller"
+    },
+    {
+      "allocation_unit": "customer",
+      "document": {
+        "choice": "case",
+        "main": "now",
+        "options": [
+          "now",
+          "a",
+          "b"
+        ],
+        "step": 2,
+        "steps": [
+          {
+            "shares": [
+              8000,
+              1000,
+              1000
+            ]
+          },
+          {
+            "shares": [
+              4999,
+              2500,
+              2500
+            ]
+          }
+        ]
+      },
+      "error": "format_invalid",
+      "field": "steps.2.shares",
+      "name": "sum_9999"
+    },
+    {
+      "allocation_unit": "customer",
+      "document": {
+        "choice": "case",
+        "main": "now",
+        "options": [
+          "now",
+          "a",
+          "b"
+        ],
+        "step": 2,
+        "steps": [
+          {
+            "shares": [
+              8000,
+              1000,
+              1000
+            ]
+          },
+          {
+            "shares": [
+              7500,
+              2500
+            ]
+          }
+        ]
+      },
+      "error": "format_invalid",
+      "field": "steps.2.shares",
+      "name": "option_left_out"
+    },
+    {
+      "allocation_unit": "customer",
+      "document": {
+        "choice": "case",
+        "main": "now",
+        "options": [
+          "now",
+          "a",
+          "b"
+        ],
+        "step": 2,
+        "steps": [
+          {
+            "shares": [
+              8000,
+              1000,
+              1000
+            ]
+          },
+          {
+            "shares": [
+              10100,
+              -100,
+              0
+            ]
+          }
+        ]
+      },
+      "error": "format_invalid",
+      "field": "steps.2.shares",
+      "name": "share_negative"
+    },
+    {
+      "allocation_unit": "customer",
+      "document": {
+        "choice": "case",
+        "main": "now",
+        "options": [
+          "now",
+          "a",
+          "b"
+        ],
+        "step": 2,
+        "steps": [
+          {
+            "shares": [
+              8000,
+              1000,
+              1000
+            ]
+          },
+          {
+            "by_kind": {},
+            "shares": [
+              5000,
+              2500,
+              2500
+            ]
+          }
+        ]
+      },
+      "error": "format_invalid",
+      "field": "steps.2.by_kind",
+      "name": "kinds_empty"
+    },
+    {
+      "allocation_unit": "customer",
+      "document": {
+        "choice": "case",
+        "main": "now",
+        "options": [
+          "now",
+          "a",
+          "b"
+        ],
+        "step": 2,
+        "steps": [
+          {
+            "shares": [
+              8000,
+              1000,
+              1000
+            ]
+          },
+          {
+            "from_ms": 1,
+            "shares": [
+              5000,
+              2500,
+              2500
+            ]
+          }
+        ]
+      },
+      "error": "format_invalid",
+      "field": "steps.2",
+      "name": "step_unknown_key"
+    },
+    {
+      "allocation_unit": "customer",
+      "document": {
+        "choice": "case",
+        "main": "now",
+        "options": [
+          "now",
+          "a",
+          "b"
+        ],
+        "step": 1,
+        "steps": []
+      },
+      "error": "format_invalid",
+      "field": "steps",
+      "name": "no_steps"
+    },
+    {
+      "allocation_unit": "customer",
+      "document": {
+        "choice": "case",
+        "main": "now",
+        "options": [
+          "now",
+          "a",
+          "b"
+        ],
+        "step": 0,
+        "steps": [
+          {
+            "shares": [
+              8000,
+              1000,
+              1000
+            ]
+          },
+          {
+            "shares": [
+              5000,
+              2500,
+              2500
+            ]
+          },
+          {
+            "shares": [
+              1000,
+              2500,
+              6500
+            ]
+          }
+        ]
+      },
+      "error": "format_invalid",
+      "field": "step",
+      "name": "step_0"
+    },
+    {
+      "allocation_unit": "customer",
+      "document": {
+        "choice": "case",
+        "main": "now",
+        "options": [
+          "now",
+          "a",
+          "b"
+        ],
+        "step": 4,
+        "steps": [
+          {
+            "shares": [
+              8000,
+              1000,
+              1000
+            ]
+          },
+          {
+            "shares": [
+              5000,
+              2500,
+              2500
+            ]
+          },
+          {
+            "shares": [
+              1000,
+              2500,
+              6500
+            ]
+          }
+        ]
+      },
+      "error": "format_invalid",
+      "field": "step",
+      "name": "step_behind_the_last"
+    },
+    {
+      "allocation_unit": "customer",
+      "document": {
+        "choice": "case",
+        "main": "old",
+        "options": [
+          "now",
+          "a",
+          "b"
+        ],
+        "step": 2,
+        "steps": [
+          {
+            "shares": [
+              8000,
+              1000,
+              1000
+            ]
+          },
+          {
+            "shares": [
+              5000,
+              2500,
+              2500
+            ]
+          },
+          {
+            "shares": [
+              1000,
+              2500,
+              6500
+            ]
+          }
+        ]
+      },
+      "error": "format_invalid",
+      "field": "main",
+      "name": "main_unknown"
+    },
+    {
+      "allocation_unit": "customer",
+      "document": {
+        "choice": "case",
+        "main": "now",
+        "options": [
+          "now",
+          "a",
+          "a"
+        ],
+        "step": 2,
+        "steps": [
+          {
+            "shares": [
+              8000,
+              1000,
+              1000
+            ]
+          },
+          {
+            "shares": [
+              5000,
+              2500,
+              2500
+            ]
+          },
+          {
+            "shares": [
+              1000,
+              2500,
+              6500
+            ]
+          }
+        ]
+      },
+      "error": "format_invalid",
+      "field": "options",
+      "name": "option_twice"
+    },
+    {
+      "allocation_unit": "customer",
+      "document": {
+        "main": "now",
+        "options": [
+          "now",
+          "a",
+          "b"
+        ],
+        "step": 2,
+        "steps": [
+          {
+            "shares": [
+              8000,
+              1000,
+              1000
+            ]
+          },
+          {
+            "shares": [
+              5000,
+              2500,
+              2500
+            ]
+          },
+          {
+            "shares": [
+              1000,
+              2500,
+              6500
+            ]
+          }
+        ]
+      },
+      "error": "format_invalid",
+      "field": "document",
+      "name": "choice_left_out"
+    },
+    {
+      "allocation_unit": "customer",
+      "document": {
+        "choice": "session",
+        "main": "now",
+        "options": [
+          "now",
+          "a",
+          "b"
+        ],
+        "step": 2,
+        "steps": [
+          {
+            "shares": [
+              8000,
+              1000,
+              1000
+            ]
+          },
+          {
+            "shares": [
+              5000,
+              2500,
+              2500
+            ]
+          },
+          {
+            "shares": [
+              1000,
+              2500,
+              6500
+            ]
+          }
+        ]
+      },
+      "error": "format_invalid",
+      "field": "choice",
+      "name": "choice_unknown"
+    },
+    {
+      "allocation_unit": "decision",
+      "document": {
+        "choice": "case",
+        "main": "now",
+        "options": [
+          "now",
+          "a",
+          "b"
+        ],
+        "step": 2,
+        "steps": [
+          {
+            "shares": [
+              8000,
+              1000,
+              1000
+            ]
+          },
+          {
+            "shares": [
+              5000,
+              2500,
+              2500
+            ]
+          },
+          {
+            "shares": [
+              1000,
+              2500,
+              6500
+            ]
+          }
+        ]
+      },
+      "error": "format_invalid",
+      "field": "choice",
+      "name": "case_divided_by_decision"
+    }
+  ],
+  "salt_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f"
+}

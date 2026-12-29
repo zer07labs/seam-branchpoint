@@ -372,6 +372,151 @@ export function evaluate(d: ExperimentDef, unit: string): Evaluation {
   throw new Error("unreachable: live split weights sum to 10000");
 }
 
+// --- tests: metric, unit, widening steps (spec §13) ----------------------------------------------------------------
+const NAME_RE = /^[a-z][a-z0-9_]{0,62}$/;
+const MONEY_RE = /^[A-Z]{3}$/;
+const AMOUNT_UNIT_RE = /^[a-z][a-z0-9_]{0,31}$/;
+const OPTION_RE = /^[a-z][a-z0-9-]{0,31}$/;
+const METRIC_KEYS = ["direction", "key", "missing", "type", "unit", "wait_ms"];
+const STEPS_KEYS = ["choice", "main", "options", "step", "steps"];
+const METRIC_TYPES: Record<string, { missing: string[]; direction: string[] }> = {
+  result: { missing: ["not_given", "right", "wrong"], direction: ["higher"] },
+  amount: { missing: ["not_given", "zero"], direction: ["higher", "lower"] },
+};
+const UNIT_NAMES_REFUSED = ["caller", "required", "subject"];
+const MAX_VALUE_BYTES = 256;
+const MAX_OPTIONS = 16;
+const MAX_STEPS = 32;
+
+export type Shares = number[];
+export interface Step { shares: Shares; by_kind?: Record<string, Shares> }
+export interface StepsDocument { main: string; options: string[]; choice: "decision" | "case"; step: number; steps: Step[] }
+export interface Choice { option: string; share_bp: number }
+
+/** `format_invalid`: a §13 object or value outside its rule. The whole object is refused, never repaired. */
+export class FormatInvalid extends Error {
+  readonly field: string;
+  constructor(field: string) {
+    super(`format_invalid: ${field}`);
+    this.field = field;
+  }
+}
+
+function need(ok: boolean, field: string): asserts ok {
+  if (!ok) throw new FormatInvalid(field);
+}
+const isOneOf = (v: unknown, xs: readonly string[]): boolean => typeof v === "string" && xs.includes(v);
+const hasKeys = (o: Record<string, unknown>, keys: readonly string[]): boolean =>
+  sortedKeys(o).join() === [...keys].join();
+const isText = (v: unknown): v is string =>
+  typeof v === "string" && v.isWellFormed() && v !== "" && utf8(v).length <= MAX_VALUE_BYTES;
+
+export function metricCheck(m: any): void {
+  need(isObj(m) && hasKeys(m, METRIC_KEYS), "metric");
+  need(full(NAME_RE, m.key), "key");
+  need(isOneOf(m.type, Object.keys(METRIC_TYPES)), "type");
+  const t = METRIC_TYPES[m.type as string];
+  need(m.type === "result" ? m.unit === null : full(MONEY_RE, m.unit) || full(AMOUNT_UNIT_RE, m.unit), "unit");
+  need(isOneOf(m.direction, t.direction), "direction");
+  need(isInt(m.wait_ms) && m.wait_ms >= 1 && m.wait_ms <= Number.MAX_SAFE_INTEGER, "wait_ms");
+  need(isOneOf(m.missing, t.missing), "missing");
+}
+
+/** What "nothing was heard" means at `nowMs`. The last millisecond of the wait still counts as waiting. */
+export function nothingHeard(m: any, decidedAtMs: number, nowMs: number): string {
+  metricCheck(m);
+  return nowMs <= decidedAtMs + m.wait_ms ? "waiting" : m.missing;
+}
+
+export function unitCheck(name: unknown): void {
+  need(full(NAME_RE, name) && !isOneOf(name, UNIT_NAMES_REFUSED), "allocation_unit");
+}
+
+/** The unit that a call is divided by; null is "no unit" (the main option, in no comparison). */
+export function unitOfCall(name: string, value: unknown, decisionId: string): string | null {
+  unitCheck(name);
+  if (name === "no_unit") return null;
+  if (name === "decision") return decisionId;
+  if (value === null) return null;
+  need(isText(value), "unit_value");
+  return value;
+}
+
+const sharesOk = (v: unknown, n: number): boolean =>
+  Array.isArray(v) && v.length === n && v.every((x) => isInt(x) && x >= 0 && x <= 10000) && v.reduce((a, b) => a + b, 0) === 10000;
+
+/** The shares of 1-based `step` for a kind of case: its own list, else the step's general one. */
+export function stepShares(d: StepsDocument, step: number, kind: string | null): Shares {
+  const s = d.steps[step - 1];
+  return kind !== null && s.by_kind !== undefined && Object.hasOwn(s.by_kind, kind) ? s.by_kind[kind] : s.shares;
+}
+
+export function stepsCheck(d: any, unitName: string): void {
+  need(isObj(d) && hasKeys(d, STEPS_KEYS), "document");
+  const opts = d.options;
+  need(Array.isArray(opts) && opts.length >= 2 && opts.length <= MAX_OPTIONS && opts.every((o) => full(OPTION_RE, o)) &&
+    new Set(opts).size === opts.length, "options");
+  need(isOneOf(d.main, opts), "main");
+  need(isOneOf(d.choice, ["decision", "case"]) && !(d.choice === "case" && unitName === "decision"), "choice");
+  const steps = d.steps;
+  need(Array.isArray(steps) && steps.length >= 1 && steps.length <= MAX_STEPS, "steps");
+  const kinds = new Set<string>();
+  steps.forEach((s: any, at) => {
+    const i = at + 1;
+    need(isObj(s) && (hasKeys(s, ["shares"]) || hasKeys(s, ["by_kind", "shares"])), `steps.${i}`);
+    need(sharesOk(s.shares, opts.length), `steps.${i}.shares`);
+    if (!Object.hasOwn(s, "by_kind")) return;
+    need(isObj(s.by_kind) && Object.keys(s.by_kind).length > 0, `steps.${i}.by_kind`);
+    for (const [k, v] of Object.entries(s.by_kind)) {
+      need(isText(k) && sharesOk(v, opts.length), `steps.${i}.by_kind`);
+      kinds.add(k);
+    }
+  });
+  need(isInt(d.step) && d.step >= 1 && d.step <= steps.length, "step");
+  const doc = d as unknown as StepsDocument;
+  for (let i = 2; i <= steps.length; i++) {
+    for (const k of [null, ...kinds]) {
+      const was = stepShares(doc, i - 1, k);
+      const now = stepShares(doc, i, k);
+      need(now.every((b, j) => opts[j] === d.main || b >= was[j]), `steps.${i}.smaller`);
+    }
+  }
+}
+
+/**
+ * `[from, to, option]`, half-open. What a new option gains in a step is cut from main's part, behind every range given
+ * before, so a range once given never moves. Every bucket in no range is main's.
+ */
+export function stepRanges(d: StepsDocument, step: number, kind: string | null): [number, number, string][] {
+  const out: [number, number, string][] = [];
+  let end = 0;
+  let was: Shares = d.options.map(() => 0);
+  for (let i = 1; i <= step; i++) {
+    const now = stepShares(d, i, kind);
+    d.options.forEach((o, j) => {
+      const gain = now[j] - was[j];
+      if (o === d.main || gain <= 0) return;
+      out.push([end, end + gain, o]);
+      end += gain;
+    });
+    was = now;
+  }
+  return out;
+}
+
+export const optionAt = (d: StepsDocument, step: number, kind: string | null, bucket: number): string =>
+  stepRanges(d, step, kind).find(([lo, hi]) => lo <= bucket && bucket < hi)?.[2] ?? d.main;
+
+/** The option of one decision and the exact share it had. `kept` is the choice made at the start of the same case. */
+export function choose(
+  d: StepsDocument, experimentId: string, salt: Buffer, unit: string | null, kind: string | null = null, kept: Choice | null = null,
+): Choice {
+  if (d.choice === "case" && kept !== null) return kept;
+  if (unit === null) return { option: d.main, share_bp: 10000 };
+  const option = optionAt(d, d.step, kind, bp2Bucket(salt, experimentId, unit));
+  return { option, share_bp: stepShares(d, d.step, kind)[d.options.indexOf(option)] };
+}
+
 // --- JCS (spec §5 JCS) -----------------------------------------------------------------------------------------
 export class JcsError extends Error {}
 
@@ -1297,14 +1442,169 @@ function buildStandingAllocation(): unknown {
   };
 }
 
+// --- §13 vectors ------------------------------------------------------------------------------------------------
+const DAY_MS = 86_400_000;
+const without = (o: object, key: string): object => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key));
+const metric = (key: string, type: string, unit: string | null, direction: string, days: number, missing: string) =>
+  ({ direction, key, missing, type, unit, wait_ms: days * DAY_MS });
+
+const METRICS_OK: [string, string, ReturnType<typeof metric>][] = [
+  ["result_not_given", "right or wrong; when nothing is heard, nothing is known", metric("approved_well", "result", null, "higher", 30, "not_given")],
+  ["result_silence_is_right", "no complaint within 90 days means that the decision was right", metric("no_complaint", "result", null, "higher", 90, "right")],
+  ["result_silence_is_wrong", "an order that is not confirmed within a day was wrong", metric("confirmed", "result", null, "higher", 1, "wrong")],
+  ["money_lower_silence_is_zero", "no refund within 30 days means that it cost nothing", metric("refund_cost", "amount", "EUR", "lower", 30, "zero")],
+  ["money_not_given", "a missing amount is not 0 unless the metric says so", metric("basket_value", "amount", "USD", "higher", 7, "not_given")],
+  ["other_unit", "an amount that is not money", metric("handling_time", "amount", "minutes", "lower", 2, "not_given")],
+];
+const metricOk = (name: string) => METRICS_OK.find(([n]) => n === name)![2];
+
+function metricsBad(): [string, unknown, string][] {
+  const good = metricOk("money_lower_silence_is_zero");
+  const result = metricOk("result_not_given");
+  return [
+    ["name_only", "refund_cost", "metric"],
+    ["missing_left_out", without(good, "missing"), "metric"],
+    ["unknown_key", { ...good, weight: 1 }, "metric"],
+    ["key_capital", { ...good, key: "Refund" }, "key"],
+    ["type_unknown", { ...good, type: "label" }, "type"],
+    ["result_with_unit", { ...result, unit: "EUR" }, "unit"],
+    ["amount_without_unit", { ...good, unit: null }, "unit"],
+    ["unit_mixed_case", { ...good, unit: "Eur" }, "unit"],
+    ["direction_max", { ...good, direction: "max" }, "direction"],
+    ["result_lower", { ...result, direction: "lower" }, "direction"],
+    ["wait_0", { ...good, wait_ms: 0 }, "wait_ms"],
+    ["wait_text", { ...good, wait_ms: "30d" }, "wait_ms"],
+    ["missing_null", { ...good, missing: null }, "missing"],
+    ["amount_missing_wrong", { ...good, missing: "wrong" }, "missing"],
+    ["result_missing_zero", { ...result, missing: "zero" }, "missing"],
+  ];
+}
+
+function buildMetricDefinition(): unknown {
+  const at = 1_800_000_000_000;
+  return {
+    accepted: METRICS_OK.map(([name, why, m]) => ({ metric: m, name, why })),
+    nothing_heard: ["result_not_given", "result_silence_is_right", "money_lower_silence_is_zero"].flatMap((n) => {
+      const end = at + metricOk(n).wait_ms;
+      return [end, end + 1].map((now) => ({ decided_at_ms: at, metric: n, now_ms: now, means: nothingHeard(metricOk(n), at, now) }));
+    }),
+    refused: metricsBad().map(([name, m, field]) => ({ error: "format_invalid", field, metric: m, name })),
+  };
+}
+
+const UNIT_NAMES_OK = [
+  ["customer", "a named thing: everything of one customer gets one option"],
+  ["order_line", "another named thing"],
+  ["decision", "the decision itself: every decision is drawn anew"],
+  ["no_unit", "said openly: nothing is divided here"],
+];
+const UNIT_NAMES_BAD: [string, unknown][] = [["subject", "subject"], ["caller", "caller"], ["required", "required"], ["empty", ""],
+  ["null", null], ["capital", "Customer"], ["list", ["customer"]]];
+
+function buildAllocationUnit(): unknown {
+  const calls: [string, string, string | null][] = [["named", "customer", "c-1001"], ["named_not_ascii", "customer", "Zoë 7"],
+    ["named_without_value", "customer", null], ["decision", "decision", null], ["no_unit", "no_unit", null],
+    ["no_unit_with_value", "no_unit", "c-1001"], ["longest_value", "customer", "x".repeat(MAX_VALUE_BYTES)]];
+  const badValues: [string, unknown][] = [["empty_value", ""], ["number", 1001], ["too_long", "x".repeat(MAX_VALUE_BYTES + 1)]];
+  return {
+    accepted: UNIT_NAMES_OK.map(([n, why]) => ({ allocation_unit: n, why })),
+    calls: calls.map(([name, allocation_unit, value]) => {
+      const unit = unitOfCall(allocation_unit, value, "dec-1");
+      return { allocation_unit, decision_id: "dec-1", name, no_unit: unit === null, unit, value };
+    }),
+    refused: UNIT_NAMES_BAD.map(([name, v]) => ({ allocation_unit: v, error: "format_invalid", field: "allocation_unit", name })),
+    refused_calls: badValues.map(([name, value]) =>
+      ({ allocation_unit: "customer", decision_id: "dec-1", error: "format_invalid", field: "unit_value", name, value })),
+  };
+}
+
+const STEPS_SALT = Buffer.from(Array.from({ length: 32 }, (_, i) => 32 + i)); // a TEST salt
+const STEPS_EXPERIMENT_ID = "01J00000000000000000000013";
+const STEPS_UNITS = Array.from({ length: 12 }, (_, i) => `c-${i + 1}`);
+const stepsDoc = (main: string, options: string[], choice: "decision" | "case", step: number, ...steps: Step[]): StepsDocument =>
+  ({ choice, main, options, step, steps });
+
+const STEPS_OK: [string, string, StepsDocument][] = [
+  ["one_step", "a plain split is one step", stepsDoc("now", ["now", "new"], "decision", 1, { shares: [5000, 5000] })],
+  ["two_options", "10, 50, then 100 percent", stepsDoc("now", ["now", "new"], "case", 2,
+    { shares: [9000, 1000] }, { shares: [5000, 5000] }, { shares: [0, 10000] })],
+  ["three_options", "two new options grow together; each keeps everybody", stepsDoc("now", ["now", "a", "b"], "case", 2,
+    { shares: [8000, 1000, 1000] }, { shares: [5000, 2500, 2500] }, { shares: [1000, 2500, 6500] })],
+  ["main_in_the_middle", "the order of the options changes no rule; b starts later", stepsDoc("now", ["a", "now", "b"], "decision", 3,
+    { shares: [500, 9500, 0] }, { shares: [500, 9000, 500] }, { shares: [2000, 6000, 2000] })],
+  ["by_kind", "large orders grow more slowly, small ones go by the general shares", stepsDoc("now", ["now", "a", "b"], "case", 2,
+    { shares: [8000, 1000, 1000], by_kind: { large: [9800, 100, 100] } },
+    { shares: [4000, 3000, 3000], by_kind: { large: [9000, 500, 500] } })],
+];
+const stepsOk = (name: string) => STEPS_OK.find(([n]) => n === name)![2];
+
+function stepsBad(): [string, string, unknown, string][] {
+  const g = stepsOk("three_options");
+  const s1 = { shares: [8000, 1000, 1000] };
+  const s2 = { shares: [5000, 2500, 2500] };
+  return [
+    ["option_gets_smaller", "customer", { ...g, steps: [s1, { shares: [5000, 500, 4500] }] }, "steps.2.smaller"],
+    ["kind_gets_smaller", "customer", { ...g, steps: [s1, { ...s2, by_kind: { large: [9500, 0, 500] } }] }, "steps.2.smaller"],
+    ["kind_dropped_gets_smaller", "customer", { ...g, steps: [{ ...s1, by_kind: { large: [2000, 4000, 4000] } }, s2] }, "steps.2.smaller"],
+    ["sum_9999", "customer", { ...g, steps: [s1, { shares: [4999, 2500, 2500] }] }, "steps.2.shares"],
+    ["option_left_out", "customer", { ...g, steps: [s1, { shares: [7500, 2500] }] }, "steps.2.shares"],
+    ["share_negative", "customer", { ...g, steps: [s1, { shares: [10100, -100, 0] }] }, "steps.2.shares"],
+    ["kinds_empty", "customer", { ...g, steps: [s1, { ...s2, by_kind: {} }] }, "steps.2.by_kind"],
+    ["step_unknown_key", "customer", { ...g, steps: [s1, { ...s2, from_ms: 1 }] }, "steps.2"],
+    ["no_steps", "customer", { ...g, step: 1, steps: [] }, "steps"],
+    ["step_0", "customer", { ...g, step: 0 }, "step"],
+    ["step_behind_the_last", "customer", { ...g, step: 4 }, "step"],
+    ["main_unknown", "customer", { ...g, main: "old" }, "main"],
+    ["option_twice", "customer", { ...g, options: ["now", "a", "a"] }, "options"],
+    ["choice_left_out", "customer", without(g, "choice"), "document"],
+    ["choice_unknown", "customer", { ...g, choice: "session" }, "choice"],
+    ["case_divided_by_decision", "decision", g, "choice"],
+  ];
+}
+
+function buildWideningSteps(): unknown {
+  const pick = (d: StepsDocument, step: number, unit: string | null, kind: string | null = null, kept: Choice | null = null) =>
+    choose({ ...d, step }, STEPS_EXPERIMENT_ID, STEPS_SALT, unit, kind, kept);
+  const accepted: unknown[] = [];
+  const choices: unknown[] = [];
+  for (const [name, why, d] of STEPS_OK) {
+    stepsCheck(d, "customer");
+    const kinds = [null, ...[...new Set(d.steps.flatMap((s) => Object.keys(s.by_kind ?? {})))].sort(cmpCodePoints)];
+    const numbers = d.steps.map((_, i) => i + 1);
+    accepted.push({ document: d, name, why, ranges: kinds.flatMap((kind) => numbers.map((step) => ({ kind, ranges: stepRanges(d, step, kind), step }))) });
+    for (const kind of kinds) {
+      for (const unit of [null, ...STEPS_UNITS]) {
+        choices.push({ bucket: unit === null ? null : bp2Bucket(STEPS_SALT, STEPS_EXPERIMENT_ID, unit),
+          by_step: numbers.map((i) => pick(d, i, unit, kind)), document: name, kind, unit });
+      }
+    }
+  }
+  const d = stepsOk("three_options");
+  const mover = STEPS_UNITS.find((u) => pick(d, 1, u).option === "now" && pick(d, 2, u).option !== "now")!;
+  const first = pick(d, 1, mover);
+  return {
+    accepted,
+    bucket_version: BP2_VERSION,
+    cases: (["case", "decision"] as const).map((choice) => ({ choice, document: "three_options", first, first_step: 1, later_step: 2,
+      unit: mover, later: pick({ ...d, choice }, 2, mover, null, first) })),
+    choices,
+    experiment_id: STEPS_EXPERIMENT_ID,
+    refused: stepsBad().map(([name, allocation_unit, document, field]) => ({ allocation_unit, document, error: "format_invalid", field, name })),
+    salt_hex: hex(STEPS_SALT),
+  };
+}
+
 const BUILDERS: [string, () => unknown][] = [
   ["bpa1_golden.json", buildBpa1],
+  ["allocation_unit_golden.json", buildAllocationUnit],
   ["gate_point_golden.json", buildGatePoint],
+  ["metric_definition_golden.json", buildMetricDefinition],
   ["standing_allocation_golden.json", buildStandingAllocation],
   ["unit_tag_golden.json", buildUnitTag],
   ["workload_cert_golden.json", buildWorkloadCert],
   ["receipt_chain_golden.json", buildReceiptChain],
   ["receipt_negative_golden.json", buildNegative],
+  ["widening_steps_golden.json", buildWideningSteps],
 ];
 
 /**
@@ -1494,6 +1794,52 @@ export function verifyCommitted(dir: string = GOLDEN_DIR): string[] {
       expect(e instanceof AllocationInvalid, `standing attestation negative ${n.name}: got ${String(e)}`);
     }
   }
+
+  const refused = (fn: () => unknown, field: string, what: string): void => {
+    try {
+      fn();
+      errors.push(`${what}: accepted`);
+    } catch (e) {
+      expect(e instanceof FormatInvalid && e.field === field, `${what}: got ${String(e)}`);
+    }
+  };
+
+  const md = load("metric_definition_golden.json");
+  for (const a of md.accepted) metricCheck(a.metric);
+  for (const n of md.nothing_heard) {
+    const m = md.accepted.find((a: any) => a.name === n.metric).metric;
+    expect(nothingHeard(m, n.decided_at_ms, n.now_ms) === n.means, `metric silence ${n.metric}`);
+  }
+  for (const r of md.refused) refused(() => metricCheck(r.metric), r.field, `metric ${r.name}`);
+
+  const au = load("allocation_unit_golden.json");
+  for (const a of au.accepted) unitCheck(a.allocation_unit);
+  for (const c of au.calls) {
+    const u = unitOfCall(c.allocation_unit, c.value, c.decision_id);
+    expect(u === c.unit && (u === null) === c.no_unit, `unit call ${c.name}`);
+  }
+  for (const r of au.refused) refused(() => unitCheck(r.allocation_unit), r.field, `unit ${r.name}`);
+  for (const r of au.refused_calls) refused(() => unitOfCall(r.allocation_unit, r.value, r.decision_id), r.field, `unit call ${r.name}`);
+
+  const ws = load("widening_steps_golden.json");
+  const wsSalt = unhex(ws.salt_hex);
+  const docs = new Map<string, StepsDocument>(ws.accepted.map((a: any) => [a.name, a.document]));
+  for (const a of ws.accepted) {
+    stepsCheck(a.document, "customer");
+    for (const r of a.ranges) expect(sameJson(stepRanges(a.document, r.step, r.kind), r.ranges), `steps ranges ${a.name}/${r.step}`);
+  }
+  for (const c of ws.choices) {
+    const got = c.by_step.map((_: unknown, i: number) => choose({ ...docs.get(c.document)!, step: i + 1 }, ws.experiment_id, wsSalt, c.unit, c.kind));
+    expect(sameJson(got, c.by_step), `steps choice ${c.document}/${c.unit}`);
+    expect(c.unit === null || bp2Bucket(wsSalt, ws.experiment_id, c.unit) === c.bucket, `steps bucket ${c.unit}`);
+  }
+  for (const c of ws.cases) {
+    const d = { ...docs.get(c.document)!, choice: c.choice };
+    const first = choose({ ...d, step: c.first_step }, ws.experiment_id, wsSalt, c.unit);
+    const later = choose({ ...d, step: c.later_step }, ws.experiment_id, wsSalt, c.unit, null, first);
+    expect(sameJson(first, c.first) && sameJson(later, c.later), `steps case ${c.choice}`);
+  }
+  for (const r of ws.refused) refused(() => stepsCheck(r.document, r.allocation_unit), r.field, `steps ${r.name}`);
   return errors;
 }
 

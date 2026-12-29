@@ -15,7 +15,8 @@ const GOLDEN = bp.GOLDEN_DIR;
 // Produced here, not yet in the hub manifest (spec §11.2; the hub pins it, then a re-vendor removes it from this set).
 // gate_point_golden.json: hub-pinned as branchpoint_gate_point (seam#320).
 // standing_allocation_golden.json (spec §12, L5-holdout) is pinned by hub-train-L5 (seam#350).
-const PENDING_HUB_PIN = new Set<string>();
+// The three files of spec §13 wait for their pin in the hub.
+const PENDING_HUB_PIN = new Set(["allocation_unit", "metric_definition", "widening_steps"].map((n) => `contract/golden/branchpoint/${n}_golden.json`));
 const load = (name: string): any => JSON.parse(readFileSync(join(GOLDEN, name), "utf8"));
 const goldenNames = (): string[] => readdirSync(GOLDEN).sort();
 
@@ -49,7 +50,7 @@ const stateOf = (v: bp.Verifier): [number, number] => [v.receiptIds.size, v.hash
 describe("golden files", () => {
   test("committed bytes match render()", () => {
     const files = bp.render();
-    assert.equal(files.size, 8);
+    assert.equal(files.size, 11);
     for (const [name, data] of files) assert.ok(readFileSync(join(GOLDEN, name)).equals(data), name);
   });
 
@@ -531,7 +532,7 @@ describe("sdk golden group", () => {
     for (const [sha, p] of pinned) {
       assert.equal(createHash("sha256").update(readFileSync(join(bp.REPO, p))).digest("hex"), sha, p);
     }
-    assert.equal(bp.render().size, 8);
+    assert.equal(bp.render().size, 11);
   });
 });
 
@@ -1008,5 +1009,21 @@ describe("standing allocation (spec §12)", () => {
       const errs = bp.verifyCommitted(d);
       assert.ok(errs.some((e) => e.includes("arm/draws")), JSON.stringify(errs));
     });
+  });
+});
+
+describe("spec §13: widening steps", () => {
+  test("growing moves nobody out of a new option, and the shares are exact", () => {
+    for (const { name, document: d } of load("widening_steps_golden.json").accepted) {
+      for (const kind of [null, "large"]) {
+        let before: string[] = Array(10000).fill(d.main);
+        for (let step = 1; step <= d.steps.length; step++) {
+          const now = before.map((_, b) => bp.optionAt(d, step, kind, b));
+          assert.deepEqual(d.options.map((o: string) => now.filter((x) => x === o).length), bp.stepShares(d, step, kind), `${name} ${step}`);
+          assert.equal(before.filter((o, b) => o !== d.main && o !== now[b]).length, 0, `${name} ${step}`);
+          before = now;
+        }
+      }
+    }
   });
 });
