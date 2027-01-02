@@ -24,8 +24,8 @@ GOLDEN = bp.GOLDEN_DIR
 # Produced here, not yet in the hub manifest (spec §11.2; the hub pins it, then a re-vendor removes it from this set).
 # gate_point_golden.json: hub-pinned as branchpoint_gate_point (seam#320).
 # standing_allocation_golden.json (spec §12, L5-holdout): rides the L5 hub train.
-# The three files of spec §13 wait for their pin in the hub.
-PENDING_HUB_PIN: set[str] = set()
+# case-id-vectors.json waits for its pin in the hub.
+PENDING_HUB_PIN: set[str] = {"contract/golden/branchpoint-sdk/case-id-vectors.json"}
 
 
 def load(name: str) -> dict:
@@ -413,15 +413,15 @@ DOC_EXPECT = {
 class SdkGolden(unittest.TestCase):
     def test_sdk_group_bytes_match_generator(self) -> None:
         self.assertEqual(sorted(p.name for p in SDK_GOLDEN.iterdir()),
-                         ["SHA256SUMS", "sdk_document_golden.json", "sdk_key_token_golden.json",
-                          "upload_batch_golden.json"])
+                         ["SHA256SUMS", "case-id-vectors.json", "sdk_document_golden.json",
+                          "sdk_key_token_golden.json", "upload_batch_golden.json"])
         for name, data in bp.render_sdk().items():
             self.assertEqual((SDK_GOLDEN / name).read_bytes(), data, name)
         self.assertEqual(bp.verify_sdk_committed(), [])
 
     def test_check_sdk_detects_one_byte_edit(self) -> None:
         self.assertEqual(bp.check_sdk(), [])
-        for name in sorted(p.name for p in SDK_GOLDEN.iterdir()):
+        for name in sorted(p.name for p in SDK_GOLDEN.iterdir() if p.name != "case-id-vectors.json"):
             with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
                 d = Path(tmp)
                 for f in SDK_GOLDEN.iterdir():

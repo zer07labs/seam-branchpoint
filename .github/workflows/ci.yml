@@ -126,6 +126,8 @@ jobs:
           npm run test:unit
       - name: cross-SDK conformance
         run: uv run --script tests/conformance/conformance.py
+      - name: a case id as the unit - 100 examples
+        run: uv run --project sdk/python --frozen pytest -q tests/conformance/test_case_id_allocation.py
       - name: release dry run - Cloudsmith only, an existing version is refused (publishes nothing)
         run: uv run --script tests/compat/test_release.py
 

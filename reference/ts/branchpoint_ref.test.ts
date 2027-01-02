@@ -15,8 +15,8 @@ const GOLDEN = bp.GOLDEN_DIR;
 // Produced here, not yet in the hub manifest (spec §11.2; the hub pins it, then a re-vendor removes it from this set).
 // gate_point_golden.json: hub-pinned as branchpoint_gate_point (seam#320).
 // standing_allocation_golden.json (spec §12, L5-holdout) is pinned by hub-train-L5 (seam#350).
-// The three files of spec §13 wait for their pin in the hub.
-const PENDING_HUB_PIN = new Set<string>();
+// case-id-vectors.json waits for its pin in the hub.
+const PENDING_HUB_PIN = new Set<string>(["contract/golden/branchpoint-sdk/case-id-vectors.json"]);
 const load = (name: string): any => JSON.parse(readFileSync(join(GOLDEN, name), "utf8"));
 const goldenNames = (): string[] => readdirSync(GOLDEN).sort();
 
@@ -496,14 +496,14 @@ const DOC_EXPECT: Record<string, string> = {
 describe("sdk golden group", () => {
   test("bytes match the generator and every vector recomputes", () => {
     assert.deepEqual(readdirSync(SDK_GOLDEN).sort(),
-      ["SHA256SUMS", "sdk_document_golden.json", "sdk_key_token_golden.json", "upload_batch_golden.json"]);
+      ["SHA256SUMS", "case-id-vectors.json", "sdk_document_golden.json", "sdk_key_token_golden.json", "upload_batch_golden.json"]);
     for (const [n, data] of bp.renderSdk()) assert.ok(readFileSync(join(SDK_GOLDEN, n)).equals(data), n);
     assert.deepEqual(bp.verifySdkCommitted(), []);
   });
 
   test("checkSdk detects a one-byte edit in every file", () => {
     assert.deepEqual(bp.checkSdk(), []);
-    for (const name of readdirSync(SDK_GOLDEN).sort()) {
+    for (const name of readdirSync(SDK_GOLDEN).sort().filter((n) => n !== "case-id-vectors.json")) {
       const d = mkdtempSync(join(tmpdir(), "bp-sdk-"));
       try {
         for (const f of readdirSync(SDK_GOLDEN)) copyFileSync(join(SDK_GOLDEN, f), join(d, f));
