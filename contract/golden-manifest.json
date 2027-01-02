@@ -120,6 +120,16 @@
       "source": "seam-branchpoint"
     },
     {
+      "name": "branchpoint_case_id",
+      "sha256": "4e8bf41e7ed067dbd2672d5b32603b35ee5c70b33516c37cc389a219f968c6ed",
+      "copies": {
+        "seam-branchpoint": [
+          "contract/golden/branchpoint-sdk/case-id-vectors.json"
+        ]
+      },
+      "source": "seam-branchpoint"
+    },
+    {
       "name": "branchpoint_metric_definition",
       "sha256": "a13adbaf4a698ba347d772d5db40ea92fd285efe4e42657d6d8b8084322646d1",
       "copies": {
